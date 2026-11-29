@@ -1,0 +1,32 @@
+{
+  "name": "autodesk-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AutoDesk - Production Dealership Management System for Auto & E-Rickshaws in Sultanpur, UP",
+  "author": "AutoDesk Engineering Team",
+  "license": "UNLICENSED",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "services/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "npm run build --workspace=@autodesk/shared-types && npm run build --workspace=@autodesk/validation && npm run build --workspace=@autodesk/api && npm run build --workspace=@autodesk/web",
+    "test": "npm run test --workspaces --if-present",
+    "lint": "eslint .",
+    "format": "prettier --write \"**/*.{ts,tsx,js,json,md}\"",
+    "format:check": "prettier --check \"**/*.{ts,tsx,js,json,md}\"",
+    "dev": "npm run dev --workspaces --parallel",
+    "dev:api": "npm run dev --workspace=@autodesk/api",
+    "dev:web": "npm run dev --workspace=@autodesk/web",
+    "clean": "rm -rf node_modules packages/*/node_modules services/*/node_modules apps/*/node_modules packages/*/dist services/*/dist apps/*/dist"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.20.0",
+    "eslint": "^9.20.1",
+    "prettier": "^3.5.0",
+    "typescript": "^5.7.3",
+    "typescript-eslint": "^8.24.0"
+  }
+}
