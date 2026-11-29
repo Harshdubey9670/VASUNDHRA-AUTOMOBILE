@@ -43,10 +43,13 @@ export type Permission =
   | 'inventory:write'
   | 'customers:read'
   | 'customers:write'
+  | 'customers:archive'
+  | 'customers:kyc:review'
   | 'sales:read'
   | 'sales:write'
   | 'documents:read'
   | 'documents:upload'
+  | 'documents:review'
   | 'documents:delete';
 
 export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
@@ -60,10 +63,13 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'inventory:write',
     'customers:read',
     'customers:write',
+    'customers:archive',
+    'customers:kyc:review',
     'sales:read',
     'sales:write',
     'documents:read',
     'documents:upload',
+    'documents:review',
     'documents:delete',
   ],
   MANAGER: [
@@ -71,12 +77,21 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'inventory:write',
     'customers:read',
     'customers:write',
+    'customers:kyc:review',
     'sales:read',
     'sales:write',
     'documents:read',
     'documents:upload',
+    'documents:review',
   ],
-  STAFF: ['inventory:read', 'customers:read', 'customers:write', 'sales:read', 'documents:upload'],
+  STAFF: [
+    'inventory:read',
+    'customers:read',
+    'customers:write',
+    'sales:read',
+    'documents:read',
+    'documents:upload',
+  ],
 } as const;
 
 export function hasPermission(role: UserRole, permission: Permission): boolean {

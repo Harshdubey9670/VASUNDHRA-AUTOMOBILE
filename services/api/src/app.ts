@@ -8,6 +8,7 @@ import { errorHandler } from './middleware/errorHandler.js';
 import { healthRoutes } from './modules/health/health.routes.js';
 import { authRoutes } from './modules/auth/auth.routes.js';
 import { userRoutes } from './modules/user/user.routes.js';
+import { customerRoutes } from './modules/customer/customer.routes.js';
 import { NotFoundError } from './utils/apiError.js';
 
 export function createApp(): Express {
@@ -47,6 +48,9 @@ export function createApp(): Express {
   // Module 01: Authentication and User Management Routes
   app.use(`${config.API_PREFIX}/auth`, authRoutes);
   app.use(`${config.API_PREFIX}/users`, userRoutes);
+
+  // Module 02: Customer Registry & KYC Processing Routes
+  app.use(`${config.API_PREFIX}/customers`, customerRoutes);
 
   // Root redirect / basic info
   app.get('/', (_req, res) => {

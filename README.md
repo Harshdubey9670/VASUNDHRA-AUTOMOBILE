@@ -88,10 +88,13 @@ autodesk/
 | `inventory:write`                   |      ✅       |    ✅    |    ❌    |
 | `customers:read`                    |      ✅       |    ✅    |    ✅    |
 | `customers:write`                   |      ✅       |    ✅    |    ✅    |
+| `customers:archive`                 |      ✅       |    ❌    |    ❌    |
+| `customers:kyc:review`              |      ✅       |    ✅    |    ❌    |
 | `sales:read`                        |      ✅       |    ✅    |    ✅    |
 | `sales:write`                       |      ✅       |    ✅    |    ❌    |
-| `documents:read`                    |      ✅       |    ✅    |    ❌    |
+| `documents:read`                    |      ✅       |    ✅    |    ✅    |
 | `documents:upload`                  |      ✅       |    ✅    |    ✅    |
+| `documents:review`                  |      ✅       |    ✅    |    ❌    |
 | `documents:delete`                  |      ✅       |    ❌    |    ❌    |
 
 ---
@@ -123,6 +126,23 @@ autodesk/
 | `PATCH` | `/:id`        | ADMIN (CSRF) | Update staff profile (name, phone, branch)                           |
 | `PATCH` | `/:id/status` | ADMIN (CSRF) | Update status (`ACTIVE`, `INACTIVE`, `LOCKED`) with last-admin guard |
 | `PATCH` | `/:id/role`   | ADMIN (CSRF) | Update staff role (`MANAGER`, `STAFF`) with last-admin guard         |
+
+### Customer Registry & Document Management (`/api/v1/customers`)
+
+| Method   | Endpoint                                      | Access                 | Description                                                                     |
+| -------- | --------------------------------------------- | ---------------------- | ------------------------------------------------------------------------------- |
+| `GET`    | `/`                                           | All Staff              | List active customers with search, category & KYC filters, and pagination       |
+| `POST`   | `/`                                           | All Staff (CSRF)       | Register new customer with server-generated unique code and duplicate detection |
+| `GET`    | `/:id`                                        | All Staff              | Get full customer profile with address, KYC state, and document history         |
+| `PATCH`  | `/:id`                                        | All Staff (CSRF)       | Update customer contact and address details                                     |
+| `PATCH`  | `/:id/archive`                                | ADMIN (CSRF)           | Soft archive customer record                                                    |
+| `PATCH`  | `/:id/kyc-status`                             | ADMIN / MANAGER (CSRF) | Update customer KYC status (requires remarks on rejection)                      |
+| `POST`   | `/:customerId/documents`                      | All Staff (CSRF)       | Upload identity document (PDF, PNG, JPEG up to 5MB) to private encrypted S3     |
+| `GET`    | `/:customerId/documents`                      | All Staff              | List uploaded identity documents for customer                                   |
+| `GET`    | `/:customerId/documents/:documentId`          | All Staff              | Get single document metadata with IDOR protection                               |
+| `GET`    | `/:customerId/documents/:documentId/download` | All Staff              | Generate short-lived presigned download URL (15-min expiry) with IDOR check     |
+| `PATCH`  | `/:customerId/documents/:documentId/status`   | ADMIN / MANAGER (CSRF) | Verify, approve, or reject document (requires reason on rejection)              |
+| `DELETE` | `/:customerId/documents/:documentId`          | ADMIN (CSRF)           | Delete identity document from storage and database                              |
 
 ---
 
@@ -172,7 +192,7 @@ npm run build
 # 4. Initialize Dealership Owner
 npm run bootstrap:owner
 
-# 5. Run Automated Verification Tests (40 tests across 8 suites)
+# 5. Run Automated Verification Tests (75 tests across 10 suites)
 npm test
 
 # 6. Start Development Servers (API: port 5000, Web: port 5173)
@@ -183,9 +203,9 @@ npm run dev
 
 ## Development Roadmap
 
-- [x] **Phase 0: Project Audit & Foundation Layer** (Complete)
+- [x] **Phase 0: Project Audit & Foundation Layer** (Complete & Verified)
 - [x] **Module 01: Authentication, Dealership Staff & RBAC** (Complete & Verified)
-- [ ] **Module 02: Customer Records & KYC Verification (Aadhaar / PAN)**
+- [x] **Module 02: Customer Records & KYC Verification (Aadhaar / PAN)** (Complete & Verified)
 - [ ] **Module 03: Auto & E-Rickshaw Inventory Management**
 - [ ] **Module 04: Sales Invoicing & Tax Calculation**
 - [ ] **Module 05: Financing, Down Payments & Installments (EMI)**

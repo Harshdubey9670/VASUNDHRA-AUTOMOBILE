@@ -75,13 +75,21 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab }) => {
       : []),
   ];
 
+  // Module 02 & Dealership operations navigation items
+  const dealershipNavItems = [
+    ...(isAuthenticated
+      ? [
+          {
+            id: 'customers',
+            label: 'Customers & KYC',
+            icon: <Users className="w-4 h-4" />,
+            badge: 'Module 02',
+          },
+        ]
+      : []),
+  ];
+
   const futureModules = [
-    {
-      id: 'customers',
-      label: 'Customers & KYC',
-      icon: <Users className="w-4 h-4" />,
-      tag: 'Module 02',
-    },
     {
       id: 'vehicles',
       label: 'Rickshaw Inventory',
@@ -142,6 +150,44 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab }) => {
             )}
           </div>
         </div>
+
+        {/* Module 02: Dealership Operations */}
+        {dealershipNavItems.length > 0 && (
+          <div className="space-y-1">
+            <div className="px-2 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 flex items-center justify-between">
+              <span>Dealership Registry</span>
+              <span className="text-[9px] text-brand-600 dark:text-brand-400 font-semibold">
+                Live Module
+              </span>
+            </div>
+            {dealershipNavItems.map((item) => {
+              const isActive = activeTab === item.id || activeTab === 'customer-detail';
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => onSelectTab(item.id)}
+                  className={`w-full flex items-center justify-between px-3 py-2 text-xs font-medium rounded-lg transition-colors ${
+                    isActive
+                      ? 'bg-brand-50 dark:bg-brand-950/60 text-brand-700 dark:text-brand-300 border border-brand-200 dark:border-brand-800 font-semibold'
+                      : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <span
+                      className={isActive ? 'text-brand-600 dark:text-brand-400' : 'text-slate-400'}
+                    >
+                      {item.icon}
+                    </span>
+                    <span>{item.label}</span>
+                  </div>
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-brand-100 dark:bg-brand-950 text-brand-700 dark:text-brand-300 font-medium">
+                    {item.badge}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {/* Module 01: Auth & User Administration */}
         {authNavItems.length > 0 && (

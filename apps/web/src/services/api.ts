@@ -3,6 +3,9 @@ import type {
   HealthCheckResponse,
   UserSummary,
   SessionSummary,
+  CustomerSummary,
+  CustomerDetail,
+  CustomerDocumentSummary,
 } from '@autodesk/shared-types';
 import type {
   LoginInput,
@@ -14,6 +17,11 @@ import type {
   UpdateUserStatusInput,
   UpdateUserRoleInput,
   FirstOwnerBootstrapInput,
+  CustomerCreateInput,
+  CustomerUpdateInput,
+  KycStatusUpdateInput,
+  CustomerDocumentStatusUpdateInput,
+  CustomerQuery,
 } from '@autodesk/validation';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1';
@@ -227,6 +235,138 @@ export async function updateUserRoleApi(
     body: JSON.stringify(input),
   });
   return res.data;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Module 02: Customer Registry & KYC Processing API Functions                */
+/* -------------------------------------------------------------------------- */
+
+export async function listCustomersApi(query?: Partial<CustomerQuery>): Promise<{
+  customers: CustomerSummary[];
+  meta?: { page: number; total: number; totalPages: number; limit: number };
+}> {
+  const params = new URLSearchParams();
+  if (query?.page) params.append('page', String(query.page));
+  if (query?.limit) params.append('limit', String(query.limit));
+  if (query?.search) params.append('search', query.search);
+  if (query?.customerType) params.append('customerType', query.customerType);
+  if (query?.kycStatus) params.append('kycStatus', query.kycStatus);
+  if (query?.includeArchived) params.append('includeArchived', 'true');
+
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const res = await apiFetch<CustomerSummary[]>(`/customers${qs}`);
+  return {
+    customers: res.data,
+    meta: res.meta as { page: number; total: number; totalPages: number; limit: number },
+  };
+}
+
+export async function getCustomerApi(id: string): Promise<CustomerDetail> {
+  const res = await apiFetch<CustomerDetail>(`/customers/${id}`);
+  return res.data;
+}
+
+export async function createCustomerApi(input: CustomerCreateInput): Promise<CustomerSummary> {
+  const res = await apiFetch<CustomerSummary>('/customers', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+  return res.data;
+}
+
+export async function updateCustomerApi(
+  id: string,
+  input: CustomerUpdateInput,
+): Promise<CustomerSummary> {
+  const res = await apiFetch<CustomerSummary>(`/customers/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+  return res.data;
+}
+
+export async function archiveCustomerApi(id: string): Promise<void> {
+  await apiFetch<void>(`/customers/${id}/archive`, {
+    method: 'PATCH',
+  });
+}
+
+export async function updateKycStatusApi(
+  id: string,
+  input: KycStatusUpdateInput,
+): Promise<CustomerSummary> {
+  const res = await apiFetch<CustomerSummary>(`/customers/${id}/kyc-status`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+  return res.data;
+}
+
+export async function uploadCustomerDocumentApi(
+  customerId: string,
+  file: File,
+  documentType: string,
+): Promise<CustomerDocumentSummary> {
+  const formData = new FormData();
+  formData.append('file', file);
+  formData.append('documentType', documentType);
+
+  const res = await apiFetch<CustomerDocumentSummary>(`/customers/${customerId}/documents`, {
+    method: 'POST',
+    body: formData,
+  });
+  return res.data;
+}
+
+export async function listCustomerDocumentsApi(
+  customerId: string,
+): Promise<CustomerDocumentSummary[]> {
+  const res = await apiFetch<CustomerDocumentSummary[]>(`/customers/${customerId}/documents`);
+  return res.data;
+}
+
+export async function getCustomerDocumentApi(
+  customerId: string,
+  documentId: string,
+): Promise<CustomerDocumentSummary> {
+  const res = await apiFetch<CustomerDocumentSummary>(
+    `/customers/${customerId}/documents/${documentId}`,
+  );
+  return res.data;
+}
+
+export async function downloadCustomerDocumentApi(
+  customerId: string,
+  documentId: string,
+): Promise<{ downloadUrl: string; expiresInSeconds: number }> {
+  const res = await apiFetch<{ downloadUrl: string; expiresInSeconds: number }>(
+    `/customers/${customerId}/documents/${documentId}/download`,
+  );
+  return res.data;
+}
+
+export async function updateCustomerDocumentStatusApi(
+  customerId: string,
+  documentId: string,
+  input: CustomerDocumentStatusUpdateInput,
+): Promise<CustomerDocumentSummary> {
+  const res = await apiFetch<CustomerDocumentSummary>(
+    `/customers/${customerId}/documents/${documentId}/status`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    },
+  );
+  return res.data;
+}
+
+export async function deleteCustomerDocumentApi(
+  customerId: string,
+  documentId: string,
+): Promise<void> {
+  await apiFetch<void>(`/customers/${customerId}/documents/${documentId}`, {
+    method: 'DELETE',
+  });
 }
 
 export { API_BASE_URL };
