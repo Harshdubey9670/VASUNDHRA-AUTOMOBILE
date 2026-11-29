@@ -2,7 +2,7 @@
 
 **Branch: Sultanpur, Uttar Pradesh, India**
 
-AutoDesk is a production-oriented Dealership Management System engineered specifically for auto-rickshaw and e-rickshaw dealerships in India. It is built as a TypeScript monorepo with an Express backend, React/Vite web application, MongoDB Atlas database integration, Zod schema validation, and S3-compatible private document storage.
+AutoDesk is a production-oriented Dealership Management System engineered specifically for auto-rickshaw and e-rickshaw dealerships in India. It is built as a TypeScript monorepo with an Express backend, React/Vite web application, MongoDB Atlas database integration, Zod schema validation, S3-compatible private document storage, and an enterprise-grade Authentication & Role-Based Access Control (RBAC) foundation.
 
 ---
 
@@ -15,8 +15,8 @@ autodesk/
 ├── services/
 │   └── api/                   # Backend Express + Node.js + TypeScript + Mongoose
 ├── packages/
-│   ├── shared-types/          # Type definitions shared between frontend and backend
-│   └── validation/            # Zod validation schemas for API inputs & environment
+│   ├── shared-types/          # Canonical models (API, User roles, Sessions, Permissions, Vehicles, Customers)
+│   └── validation/            # Zod validation schemas (Auth, Passwords, Indian Phone, Aadhaar, PAN)
 ├── .env.example               # Root environment configuration template (no secrets)
 ├── package.json               # Root monorepo workspace configuration
 ├── tsconfig.base.json         # Strict base TypeScript compiler options
@@ -36,123 +36,147 @@ autodesk/
 
 ---
 
-## Security & Compliance Architecture
+## Security & Authentication Architecture (Module 01)
 
-1. **Centralized Sensitive Data Masking**:
-   - Aadhaar numbers are masked to `XXXX-XXXX-1234`.
-   - PAN numbers are masked to `XXXXX1234X`.
-   - Passwords, Bearer tokens, secrets, and raw document payloads are automatically redacted from all application logs.
-2. **Private Document Storage**:
-   - Customer identity proofs and vehicle papers are stored via S3-compatible object storage with server-side encryption (AES-256).
-   - Zero direct public folder exposure; documents are accessed strictly via short-lived pre-signed URLs.
-3. **Environment Separation**:
-   - Independent configuration management for `development`, `test`, and `production`.
-   - Environment variables are strictly parsed and validated at startup using Zod (`@autodesk/validation`).
-4. **Standardized API Contract**:
-   - Success: `{ "success": true, "data": ..., "timestamp": "..." }`
-   - Error: `{ "success": false, "error": { "code": "...", "message": "...", "details": [...] }, "timestamp": "..." }`
+1. **Password Security (Argon2id)**:
+   - Passwords hashed using Argon2id (`memoryCost: 64MB`, `timeCost: 3`, `parallelism: 1` in production).
+   - Enforces minimum 8 characters with at least one uppercase letter, one lowercase letter, one digit, and one special symbol.
+   - Constant-time verification defeat timing side-channel attacks.
+   - Never logged or returned in database queries (`select: false`).
+
+2. **Session Security & Refresh Token Rotation**:
+   - Short-lived JWT Access Tokens (15-minute expiration).
+   - Opaque cryptographically random Refresh Tokens (64-character hex) stored as SHA-256 hashes in MongoDB. Raw tokens are never persisted.
+   - Transported via secure `HttpOnly`, `SameSite`, and `Secure` cookies. Never stored in `localStorage`.
+   - **Token Family Reuse Detection**: If an old rotated refresh token is presented, the system detects a token reuse attack and revokes the **entire token family** immediately.
+
+3. **CSRF Protection**:
+   - Double-submit CSRF cookie pattern (`autodesk_csrf`) requiring `X-CSRF-Token` header on state-changing browser requests (`POST`, `PUT`, `PATCH`, `DELETE`).
+
+4. **Progressive Account Lockout & Rate Limiting**:
+   - 5 failed login attempts trigger a 15-minute lockout.
+   - 10 failed login attempts trigger an account lock (`LOCKED` status) requiring administrator unlocking.
+   - IP rate limiting on login (10 requests per 15 minutes) and password reset endpoints.
+
+5. **Single-Use Password Reset**:
+   - Single-use, 15-minute expiring reset tokens stored as SHA-256 hashes.
+   - Generic responses prevent account enumeration.
+   - Resetting password invalidates all active sessions across all devices.
+
+6. **Centralized Role-Based Access Control (RBAC)**:
+   - Server-side policy matrix mapping roles (`ADMIN`, `MANAGER`, `STAFF`) to granular permissions (`users:read`, `users:manage`, `audit:read`, `inventory:write`, etc.).
+   - Last active `ADMIN` cannot be deactivated, locked, or have their role altered.
+   - Normal user creation cannot assign `ADMIN` role.
+
+7. **Sensitive Data Redaction**:
+   - Aadhaar numbers masked to `XXXX-XXXX-1234`.
+   - PAN numbers masked to `XXXXX1234X`.
+   - Passwords, Bearer tokens, secrets, and raw document payloads are automatically scrubbed from all logs.
 
 ---
 
-## Prerequisites
+## RBAC Permission Matrix
 
-- **Node.js**: `v20.x` or higher (verified on Node `v25.2.1`)
-- **npm**: `v10.x` or higher
-- **MongoDB**: Local MongoDB instance (`mongodb://localhost:27017`) or MongoDB Atlas URI
-- **S3 Storage (Optional for Foundation)**: AWS S3, MinIO, or Cloudflare R2 credentials
+| Permission                          | ADMIN (Owner) | MANAGER  |  STAFF   |
+| ----------------------------------- | :-----------: | :------: | :------: |
+| `users:read`                        |      ✅       |    ❌    |    ❌    |
+| `users:create` (Manager/Staff only) |      ✅       |    ❌    |    ❌    |
+| `users:manage` (Status & Role)      |      ✅       |    ❌    |    ❌    |
+| `sessions:manage`                   |      ✅       | ✅ (Own) | ✅ (Own) |
+| `audit:read`                        |      ✅       |    ❌    |    ❌    |
+| `inventory:read`                    |      ✅       |    ✅    |    ✅    |
+| `inventory:write`                   |      ✅       |    ✅    |    ❌    |
+| `customers:read`                    |      ✅       |    ✅    |    ✅    |
+| `customers:write`                   |      ✅       |    ✅    |    ✅    |
+| `sales:read`                        |      ✅       |    ✅    |    ✅    |
+| `sales:write`                       |      ✅       |    ✅    |    ❌    |
+| `documents:read`                    |      ✅       |    ✅    |    ❌    |
+| `documents:upload`                  |      ✅       |    ✅    |    ✅    |
+| `documents:delete`                  |      ✅       |    ❌    |    ❌    |
+
+---
+
+## API Endpoints Reference
+
+### Authentication (`/api/v1/auth`)
+
+| Method   | Endpoint               | Access                       | Description                                                    |
+| -------- | ---------------------- | ---------------------------- | -------------------------------------------------------------- |
+| `POST`   | `/setup/first-owner`   | Public (Protected by secret) | One-time first owner bootstrap (disabled once an admin exists) |
+| `POST`   | `/login`               | Public (Rate Limited)        | Authenticate user, set HttpOnly refresh & CSRF cookies         |
+| `POST`   | `/refresh`             | Public / Cookie              | Rotate refresh token and issue new access token                |
+| `POST`   | `/logout`              | Authenticated                | Revoke session and clear authentication cookies                |
+| `GET`    | `/me`                  | Authenticated                | Get current authenticated user profile                         |
+| `POST`   | `/change-password`     | Authenticated (CSRF)         | Change password and invalidate other device sessions           |
+| `POST`   | `/forgot-password`     | Public (Rate Limited)        | Request single-use password reset link/token                   |
+| `POST`   | `/reset-password`      | Public (Rate Limited)        | Reset password with token, revoking all active sessions        |
+| `GET`    | `/sessions`            | Authenticated                | List all active sessions for current user                      |
+| `DELETE` | `/sessions/:sessionId` | Authenticated (CSRF)         | Revoke a specific active device session                        |
+
+### User Management (`/api/v1/users`) — ADMIN Only
+
+| Method  | Endpoint      | Access       | Description                                                          |
+| ------- | ------------- | ------------ | -------------------------------------------------------------------- |
+| `GET`   | `/`           | ADMIN        | List dealership users with search & pagination                       |
+| `GET`   | `/:id`        | ADMIN        | Get single user details                                              |
+| `POST`  | `/`           | ADMIN (CSRF) | Create a MANAGER or STAFF account                                    |
+| `PATCH` | `/:id`        | ADMIN (CSRF) | Update staff profile (name, phone, branch)                           |
+| `PATCH` | `/:id/status` | ADMIN (CSRF) | Update status (`ACTIVE`, `INACTIVE`, `LOCKED`) with last-admin guard |
+| `PATCH` | `/:id/role`   | ADMIN (CSRF) | Update staff role (`MANAGER`, `STAFF`) with last-admin guard         |
+
+---
+
+## First Owner Initialization
+
+Before any normal user accounts can be created, the initial dealership Owner (`ADMIN`) must be initialized using one of two methods:
+
+### Method 1: Controlled CLI Command
+
+```bash
+npm run bootstrap:owner -- --name "Ramesh Kumar Verma" --email "owner@autodesk-sultanpur.in" --phone "9876543210" --password "AutoDesk@Sultanpur2026!" --branch "Sultanpur Central"
+```
+
+### Method 2: Protected Setup Endpoint / Web Portal
+
+In the web application (`http://localhost:5173`), click **Run First Owner Setup** on the login page or call:
+
+```bash
+curl -X POST http://localhost:5000/api/v1/auth/setup/first-owner \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Ramesh Kumar Verma",
+    "email": "owner@autodesk-sultanpur.in",
+    "phone": "9876543210",
+    "password": "AutoDesk@Sultanpur2026!",
+    "setupSecret": "autodesk_owner_bootstrap_secret_sultanpur_2026",
+    "branch": "Sultanpur Central"
+  }'
+```
+
+_Note: Once an administrator exists, the bootstrap process is permanently sealed. Subsequent staff accounts must be created by the owner in the management console._
 
 ---
 
 ## Quickstart & Installation
 
-### 1. Clone the repository and install dependencies
-
 ```bash
-git clone <repository_url>
-cd Vasundhra
+# 1. Install all dependencies across workspaces
 npm install
-```
 
-### 2. Configure Environment Variables
-
-Copy `.env.example` to `.env`:
-
-```bash
+# 2. Configure Environment Variables
 cp .env.example .env
-```
 
-Review and adjust variables in `.env`:
-
-```env
-NODE_ENV=development
-PORT=5000
-API_PREFIX=/api/v1
-CORS_ORIGIN=http://localhost:5173
-
-# Set your MongoDB Atlas or local connection string:
-MONGODB_URI=mongodb://localhost:27017/autodesk_dev
-MONGODB_DEBUG=false
-
-# Generate strong secrets (min 16 characters):
-JWT_SECRET=your_secure_random_secret_at_least_16_chars
-JWT_EXPIRES_IN=7d
-
-# S3 Document Storage (optional for Phase 0 foundation):
-STORAGE_PROVIDER=s3
-STORAGE_BUCKET=autodesk-documents-private
-STORAGE_REGION=ap-south-1
-```
-
-### 3. Build Shared Packages
-
-```bash
+# 3. Build Shared Packages and Applications
 npm run build
-```
 
-### 4. Run Development Servers
+# 4. Initialize Dealership Owner
+npm run bootstrap:owner
 
-To run both backend API and frontend web concurrently:
-
-```bash
-npm run dev
-```
-
-Or run individual workspaces:
-
-```bash
-# Start Backend API (runs on http://localhost:5000)
-npm run dev:api
-
-# Start Frontend Web (runs on http://localhost:5173)
-npm run dev:web
-```
-
----
-
-## Verifying Health & Probes
-
-| Endpoint                              | Method | Description                                                           |
-| ------------------------------------- | ------ | --------------------------------------------------------------------- |
-| `http://localhost:5000/health`        | `GET`  | Full system health check (Express, MongoDB state, latency, S3 status) |
-| `http://localhost:5000/health/live`   | `GET`  | Service liveness probe (uptime & status)                              |
-| `http://localhost:5000/health/ready`  | `GET`  | Readiness probe (database connection readiness)                       |
-| `http://localhost:5000/api/v1/health` | `GET`  | Versioned health check under API prefix                               |
-
-In the web interface (`http://localhost:5173`), open **System & DB Health** in the sidebar to execute real-time diagnostic pings against the running API.
-
----
-
-## Running Verification Tests & Linter
-
-```bash
-# Run all automated tests across workspaces (Vitest & Supertest)
+# 5. Run Automated Verification Tests (40 tests across 8 suites)
 npm test
 
-# Run ESLint across monorepo
-npm run lint
-
-# Check code formatting with Prettier
-npm run format:check
+# 6. Start Development Servers (API: port 5000, Web: port 5173)
+npm run dev
 ```
 
 ---
@@ -160,7 +184,7 @@ npm run format:check
 ## Development Roadmap
 
 - [x] **Phase 0: Project Audit & Foundation Layer** (Complete)
-- [ ] **Module 01: Authentication, Dealership Staff & RBAC**
+- [x] **Module 01: Authentication, Dealership Staff & RBAC** (Complete & Verified)
 - [ ] **Module 02: Customer Records & KYC Verification (Aadhaar / PAN)**
 - [ ] **Module 03: Auto & E-Rickshaw Inventory Management**
 - [ ] **Module 04: Sales Invoicing & Tax Calculation**

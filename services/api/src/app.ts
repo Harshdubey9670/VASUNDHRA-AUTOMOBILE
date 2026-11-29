@@ -1,10 +1,13 @@
 import express, { type Express } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
+import cookieParser from 'cookie-parser';
 import { config } from './config/env.js';
 import { requestLogger } from './middleware/requestLogger.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { healthRoutes } from './modules/health/health.routes.js';
+import { authRoutes } from './modules/auth/auth.routes.js';
+import { userRoutes } from './modules/user/user.routes.js';
 import { NotFoundError } from './utils/apiError.js';
 
 export function createApp(): Express {
@@ -23,13 +26,14 @@ export function createApp(): Express {
     cors({
       origin: config.CORS_ORIGIN.split(',').map((origin) => origin.trim()),
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
+      allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'X-CSRF-Token'],
       credentials: true,
       maxAge: 86400, // 24 hours
     }),
   );
 
-  // Request parsing
+  // Cookie and body parsing
+  app.use(cookieParser(config.COOKIE_SECRET));
   app.use(express.json({ limit: '10mb' }));
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
@@ -39,6 +43,10 @@ export function createApp(): Express {
   // Health check routes
   app.use('/health', healthRoutes);
   app.use(`${config.API_PREFIX}/health`, healthRoutes);
+
+  // Module 01: Authentication and User Management Routes
+  app.use(`${config.API_PREFIX}/auth`, authRoutes);
+  app.use(`${config.API_PREFIX}/users`, userRoutes);
 
   // Root redirect / basic info
   app.get('/', (_req, res) => {

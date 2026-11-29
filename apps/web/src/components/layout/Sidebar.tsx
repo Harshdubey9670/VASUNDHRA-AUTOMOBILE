@@ -10,7 +10,11 @@ import {
   Lock,
   HardDrive,
   Info,
+  Shield,
+  KeyRound,
 } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
+import { Badge } from '../ui/Badge';
 
 interface SidebarProps {
   activeTab: string;
@@ -18,28 +22,57 @@ interface SidebarProps {
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab }) => {
+  const { user, isAuthenticated } = useAuth();
+
   const foundationNavItems = [
     {
       id: 'foundation',
       label: 'Architecture Overview',
       icon: <LayoutDashboard className="w-4 h-4" />,
       badge: 'Active',
-      status: 'ready',
     },
     {
       id: 'health',
       label: 'System & DB Health',
       icon: <Activity className="w-4 h-4" />,
       badge: 'Live Probe',
-      status: 'ready',
     },
     {
       id: 'gallery',
       label: 'UI Design System',
       icon: <Layers className="w-4 h-4" />,
       badge: 'Foundation',
-      status: 'ready',
     },
+  ];
+
+  // Auth & RBAC navigation items
+  const authNavItems = [
+    ...(isAuthenticated && user?.role === 'ADMIN'
+      ? [
+          {
+            id: 'users',
+            label: 'User Management',
+            icon: <Users className="w-4 h-4" />,
+            badge: 'ADMIN',
+          },
+        ]
+      : []),
+    ...(isAuthenticated
+      ? [
+          {
+            id: 'sessions',
+            label: 'Active Sessions',
+            icon: <Shield className="w-4 h-4" />,
+            badge: 'Security',
+          },
+          {
+            id: 'change-password',
+            label: 'Change Password',
+            icon: <KeyRound className="w-4 h-4" />,
+            badge: 'Auth',
+          },
+        ]
+      : []),
   ];
 
   const futureModules = [
@@ -87,16 +120,68 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab }) => {
             Auto & E-Rickshaw Division
           </div>
           <div className="mt-2.5 pt-2 border-t border-slate-200/60 dark:border-slate-700/60 flex items-center justify-between text-[11px]">
-            <span className="text-slate-500">Tier:</span>
-            <span className="font-medium text-slate-700 dark:text-slate-300">Single Branch</span>
+            <span className="text-slate-500">Active Staff:</span>
+            <span className="font-medium text-slate-700 dark:text-slate-300">
+              {user ? (
+                <span className="flex items-center gap-1 font-semibold text-brand-600 dark:text-brand-400">
+                  {user.name.split(' ')[0]} ({user.role})
+                </span>
+              ) : (
+                'Unauthenticated'
+              )}
+            </span>
           </div>
           <div className="flex items-center justify-between text-[11px] mt-1">
-            <span className="text-slate-500">Staff Limit:</span>
-            <span className="font-medium text-slate-700 dark:text-slate-300">2–3 Users</span>
+            <span className="text-slate-500">Account Status:</span>
+            {user ? (
+              <Badge variant="success" size="sm">
+                {user.status}
+              </Badge>
+            ) : (
+              <span className="text-slate-400">Guest</span>
+            )}
           </div>
         </div>
 
-        {/* Foundation Navigation */}
+        {/* Module 01: Auth & User Administration */}
+        {authNavItems.length > 0 && (
+          <div className="space-y-1">
+            <div className="px-2 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 flex items-center justify-between">
+              <span>Security & Users</span>
+              <span className="text-[9px] text-brand-600 dark:text-brand-400 font-semibold">
+                Module 01
+              </span>
+            </div>
+            {authNavItems.map((item) => {
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => onSelectTab(item.id)}
+                  className={`w-full flex items-center justify-between px-3 py-2 text-xs font-medium rounded-lg transition-colors ${
+                    isActive
+                      ? 'bg-brand-50 dark:bg-brand-950/60 text-brand-700 dark:text-brand-300 border border-brand-200 dark:border-brand-800 font-semibold'
+                      : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <span
+                      className={isActive ? 'text-brand-600 dark:text-brand-400' : 'text-slate-400'}
+                    >
+                      {item.icon}
+                    </span>
+                    <span>{item.label}</span>
+                  </div>
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
+                    {item.badge}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Phase 0 Foundation Navigation */}
         <div className="space-y-1">
           <div className="px-2 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
             Phase 0 Foundation
@@ -134,7 +219,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab }) => {
           <div className="px-2 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 flex items-center justify-between">
             <span>Upcoming Modules</span>
             <span className="text-[9px] text-amber-600 dark:text-amber-400 font-normal">
-              Pending Phase 0
+              Pending Modules
             </span>
           </div>
           {futureModules.map((item) => (
@@ -162,7 +247,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab }) => {
         </div>
         <div className="mt-1 flex items-center gap-1 text-[10px] text-slate-400 dark:text-slate-500">
           <Info className="w-3 h-3" />
-          <span>Zero fake data principle active</span>
+          <span>RBAC Enforcement Active</span>
         </div>
       </div>
     </aside>

@@ -1,15 +1,19 @@
 import React from 'react';
-import { Menu, Sun, Moon, ShieldCheck, MapPin } from 'lucide-react';
+import { Menu, Sun, Moon, MapPin, LogOut, KeyRound, User } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
+import { useAuth } from '../../context/AuthContext';
 import { Badge } from '../ui/Badge';
+import { Button } from '../ui/Button';
 
 interface HeaderProps {
   onToggleMobileMenu: () => void;
   activeTab: string;
+  onNavigate: (tab: string) => void;
 }
 
-export const Header: React.FC<HeaderProps> = ({ onToggleMobileMenu }) => {
+export const Header: React.FC<HeaderProps> = ({ onToggleMobileMenu, onNavigate }) => {
   const { theme, toggleTheme } = useTheme();
+  const { user, isAuthenticated, logout } = useAuth();
 
   return (
     <header className="sticky top-0 z-30 flex h-16 w-full items-center justify-between border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md px-4 sm:px-6">
@@ -44,11 +48,55 @@ export const Header: React.FC<HeaderProps> = ({ onToggleMobileMenu }) => {
       </div>
 
       <div className="flex items-center gap-3">
-        {/* Branch / User Role Badge */}
-        <div className="hidden sm:flex items-center gap-2 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-300">
-          <ShieldCheck className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400" />
-          <span>Admin / Owner Session</span>
-        </div>
+        {isAuthenticated && user ? (
+          <div className="flex items-center gap-3">
+            {/* User Info & Role Pill */}
+            <div className="hidden md:flex items-center gap-2.5 px-3 py-1 rounded-xl bg-slate-100 dark:bg-slate-850 border border-slate-200/80 dark:border-slate-700 text-xs">
+              <div className="w-6 h-6 rounded-full bg-brand-600 text-white flex items-center justify-center font-bold text-[10px]">
+                {user.name.charAt(0).toUpperCase()}
+              </div>
+              <div className="text-left">
+                <div className="font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                  <span>{user.name}</span>
+                  <Badge variant={user.role === 'ADMIN' ? 'neutral' : 'info'} size="sm">
+                    {user.role}
+                  </Badge>
+                </div>
+              </div>
+            </div>
+
+            {/* Quick Action: Change Password */}
+            <button
+              onClick={() => onNavigate('change-password')}
+              className="p-2 text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              title="Change Password"
+              aria-label="Change password"
+            >
+              <KeyRound className="w-4 h-4" />
+            </button>
+
+            {/* Logout Button */}
+            <button
+              onClick={() => logout()}
+              className="p-2 text-red-600 hover:text-red-700 dark:text-red-400 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
+              title="Sign Out"
+              aria-label="Sign out"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
+        ) : (
+          <div className="flex items-center gap-2">
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => onNavigate('login')}
+              leftIcon={<User className="w-3.5 h-3.5" />}
+            >
+              Staff Sign In
+            </Button>
+          </div>
+        )}
 
         {/* Theme Toggle Button */}
         <button

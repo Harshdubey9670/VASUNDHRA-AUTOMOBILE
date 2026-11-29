@@ -1,8 +1,17 @@
 export type AuditAction =
-  | 'AUTH_LOGIN'
+  | 'AUTH_LOGIN_SUCCESS'
+  | 'AUTH_LOGIN_FAILURE'
   | 'AUTH_LOGOUT'
+  | 'AUTH_PASSWORD_CHANGE'
+  | 'AUTH_PASSWORD_RESET_REQUEST'
+  | 'AUTH_PASSWORD_RESET_SUCCESS'
+  | 'AUTH_SESSION_REVOKED'
+  | 'AUTH_REFRESH_TOKEN_REUSE'
   | 'USER_CREATE'
   | 'USER_UPDATE'
+  | 'USER_STATUS_CHANGE'
+  | 'USER_ROLE_CHANGE'
+  | 'OWNER_BOOTSTRAP'
   | 'CUSTOMER_CREATE'
   | 'CUSTOMER_UPDATE'
   | 'CUSTOMER_DOC_UPLOAD'
@@ -19,9 +28,8 @@ export interface AuditLogEntry {
   performedByUserId: string;
   targetEntity: string;
   targetEntityId: string;
-  ipAddress: string;
-  userAgent: string;
-  changes?: Record<string, { before: unknown; after: unknown }>;
+  ipAddress?: string;
+  userAgent?: string;
   metadata?: Record<string, unknown>;
   timestamp: string;
 }

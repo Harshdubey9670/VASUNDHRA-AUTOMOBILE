@@ -14,7 +14,11 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children, activeTab, onSel
 
   return (
     <div className="flex h-screen flex-col bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 overflow-hidden">
-      <Header activeTab={activeTab} onToggleMobileMenu={() => setMobileMenuOpen((prev) => !prev)} />
+      <Header
+        activeTab={activeTab}
+        onNavigate={onSelectTab}
+        onToggleMobileMenu={() => setMobileMenuOpen((prev) => !prev)}
+      />
 
       <div className="flex flex-1 overflow-hidden">
         <Sidebar activeTab={activeTab} onSelectTab={onSelectTab} />

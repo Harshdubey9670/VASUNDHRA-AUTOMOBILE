@@ -13,14 +13,22 @@ export const envSchema = z.object({
     .optional()
     .transform((val) => val === 'true'),
 
-  // JWT
+  // Authentication & Security
   JWT_SECRET: z.string().min(16, 'JWT_SECRET must be at least 16 characters long'),
-  JWT_EXPIRES_IN: z.string().default('7d'),
+  ACCESS_TOKEN_EXPIRES_IN: z.string().default('15m'),
   REFRESH_TOKEN_SECRET: z
     .string()
     .min(16, 'REFRESH_TOKEN_SECRET must be at least 16 characters long')
     .optional(),
   REFRESH_TOKEN_EXPIRES_IN: z.string().default('30d'),
+  COOKIE_SECRET: z
+    .string()
+    .min(16, 'COOKIE_SECRET must be at least 16 characters long')
+    .default('autodesk_cookie_signing_secret_min_16_chars'),
+  OWNER_BOOTSTRAP_SECRET: z
+    .string()
+    .min(16, 'OWNER_BOOTSTRAP_SECRET must be at least 16 characters long')
+    .default('autodesk_owner_bootstrap_secret_sultanpur_2026'),
 
   // Document Storage (S3-compatible)
   STORAGE_PROVIDER: z.enum(['s3', 'local']).default('s3'),
@@ -37,6 +45,7 @@ export const envSchema = z.object({
   // Rate Limiting
   RATE_LIMIT_WINDOW_MS: z.coerce.number().default(900000), // 15 mins
   RATE_LIMIT_MAX_REQUESTS: z.coerce.number().default(1000),
+  LOGIN_RATE_LIMIT_MAX: z.coerce.number().default(10),
 
   // Logging
   LOG_LEVEL: z.enum(['error', 'warn', 'info', 'http', 'debug']).default('info'),
