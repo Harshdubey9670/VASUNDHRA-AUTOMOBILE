@@ -1,8 +1,6 @@
-export type SaleType = 'FULL_PAYMENT' | 'FINANCED';
+import type { SaleType, PaymentMode, PaymentStatus } from './sales.js';
 
-export type PaymentMode = 'CASH' | 'UPI' | 'NEFT_RTGS' | 'CHEQUE' | 'CARD';
-
-export type PaymentStatus = 'PENDING' | 'COMPLETED' | 'FAILED' | 'REFUNDED';
+export type { SaleType, PaymentMode, PaymentStatus };
 
 export interface PaymentReceiptSummary {
   id: string;

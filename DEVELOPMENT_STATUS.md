@@ -5,7 +5,7 @@
 - **Branch**: Sultanpur, Uttar Pradesh, India
 - **Dealership Profile**: Auto-Rickshaw & E-Rickshaw Dealership
 - **Authorized Users**: 2–3 Staff (Owner/Admin, Manager, Staff)
-- **Current Phase**: Module 03 Complete & Verified (Phase 0 Foundation + Module 01 Auth & RBAC + Module 02 Customer Registry & KYC Processing + Module 03 Rickshaw Inventory & Supplier Management)
+- **Current Phase**: Module 04 Complete & Verified (Phase 0 Foundation + Module 01 Auth & RBAC + Module 02 Customer Registry & KYC Processing + Module 03 Rickshaw Inventory & Supplier Management + Module 04 Sales Management, Vehicle Assignment & GST Invoicing)
 
 ---
 
@@ -158,21 +158,79 @@
   - `InventoryDashboardPage`: Real-time stock valuation, aging metrics, and category summaries computed directly via MongoDB aggregation.
   - Integrated modals: `AddSupplierModal`, `EditSupplierModal`, `AddVehicleModelModal`, `CreatePurchaseModal`, `ReceiveStockModal`, `DirectStockAddModal`, `UpdateStockStatusModal`, and `VehicleDocUploadModal`.
 
+### Module 04: Sales Management, Vehicle Assignment & GST Invoicing (Completed & Verified)
+
+- **Database Models & Concurrency Protection**:
+  - `TaxRule`:
+    - Dealership GST master rules categorized by vehicle type (`AUTO_RICKSHAW`, `E_RICKSHAW`, `ALL`), fuel type (`ELECTRIC`, `CNG`, `PETROL`, `DIESEL`, `LPG`, `ALL`), HSN code (`8703`), tax rates (`taxRate`, `cgstRate`, `sgstRate`, `igstRate`), and pricing mode (`TAX_EXCLUSIVE`, `TAX_INCLUSIVE`).
+  - `Sale`:
+    - Server-controlled unique `saleCode` (format `SALE-YYYYMMDD-XXXX`) and `invoiceNumber` (format `INV-YYYYMMDD-XXXX`).
+    - **Concurrency & Double-Sale Prevention**: Partial unique index on `{ vehicleInventoryId: 1 }` with partial filter `{ saleStatus: { $in: ['DRAFT', 'RESERVED', 'CONFIRMED'] } }`. Guarantees at the database level that no physical rickshaw unit can have multiple active sales concurrently.
+    - **Immutable Snapshots**: Captures frozen point-of-sale snapshots so subsequent customer/vehicle/tax changes never corrupt historical sales or issued tax invoices:
+      - `CustomerBillingSnapshot`: Full name, phone, customer code, address (without sensitive KYC proofs/Aadhaar/PAN).
+      - `VehicleSaleSnapshot`: Chassis number, engine/motor number, model name, brand, variant, vehicle type, fuel type, colour, battery details.
+      - `DealershipSnapshot`: Sultanpur branch name, legal entity name, address, state (UP, state code 09), phone, email.
+      - `TaxRuleSnapshot`: Applied rule name, HSN code, CGST/SGST/IGST rates, intra-state status, pricing mode.
+    - **Financial Breakdown**: `vehiclePrice`, `discountAmount`, `taxableAmount`, `cgstAmount`, `sgstAmount`, `igstAmount`, `totalTaxAmount`, `grandTotal`, `downPaymentAmount`, `amountPaidAtSale`, `balanceAmount`, `pricingMode`, `isInterState`.
+    - **Module 05 Financing Clean Handoff**: `proposedInstallment` object (`proposedInstallmentCount`, `proposedInstallmentAmount`, `proposedFrequency`, `financedAmount`, `interestRateAnnualPercent`, `installmentPlanNotes`) embedded directly in Sale for clean handoff without implementing installment ledgers or collections.
+- **Tax Calculation Engine (`TaxService`)**:
+  - Intra-state UP sales (`isInterState: false`, State Code 09): splits GST evenly into CGST (50%) and SGST (50%).
+  - Inter-state sales (`isInterState: true`): applies full rate to IGST.
+  - Tax-exclusive pricing math: `taxableAmount = vehiclePrice - discount + additionalCharges`, `tax = taxableAmount * (taxRate / 100)`.
+  - Tax-inclusive pricing math: `taxableAmount = total / (1 + taxRate / 100)`, `tax = total - taxableAmount`.
+  - Strict 2-decimal financial rounding (`round2`) preventing floating-point precision leakage.
+- **Sales Workflow & State Machine**:
+  - `DRAFT` -> `RESERVED` -> `CONFIRMED` -> `CANCELLED`.
+  - **Reservation Workflow**: Locks vehicle unit, sets configurable expiration timestamp (default 48h to 72h). Background cleanup job (`checkAndReleaseExpiredReservations`) automatically releases expired reservations back to `IN_STOCK`.
+  - **Confirmation Workflow**: Atomically marks physical inventory unit as `SOLD` and emits an immutable `StockMovement` event ledger entry with invoice reference.
+  - **Cancellation Workflow**: Mandatory cancellation reason (minimum 5 characters). Releases reserved vehicle back to `IN_STOCK`. Admin-only permission required if cancelling an already confirmed sale.
+- **PDF Tax Invoice Generation (`InvoicePdfService`)**:
+  - Clean A4 PDF layout generated server-side using `pdfkit`.
+  - Displays Dealership Header, Bill-To Customer Snapshot, Assigned Vehicle Snapshot (Chassis/Engine/Motor/Battery), Itemized Tax Table with HSN code & CGST/SGST breakdown, Payment Details, Terms & Conditions, and Authorized Signatures.
+  - Streamed via authenticated, short-lived download endpoint (`GET /api/v1/sales/:id/invoice/download`).
+- **Live Aggregation Dashboards (Zero Mock Data)**:
+  - Real-time MongoDB aggregation pipeline calculates dealership turnover, cash collected at sale, outstanding balance, total discounts, tax collected breakdown (CGST, SGST, IGST), vehicle type distribution (Auto vs E-Rickshaw), and status counts.
+- **Role-Based Access Control (RBAC)**:
+  - `ADMIN`: Full access to sales, vehicle reservations, confirmations, cancellations, discount overrides, tax rule management, and invoice downloads.
+  - `MANAGER`: Create sales, reserve vehicles, confirm sales, view sales reports, and download invoices. Cannot cancel sales or alter master tax rules.
+  - `STAFF`: Create draft sales, view sales lists, and download invoices. Cannot confirm or cancel sales or alter tax rules.
+- **Frontend Sales & GST Invoicing Suite (`apps/web`)**:
+  - `SalesListPage`: Paginated sales table with search, status filters (Confirmed, Reserved, Draft, Cancelled), payment status badges, and quick PDF invoice download.
+  - `CreateSalePage`: 5-step wizard (Customer Selection -> Physical Vehicle Assignment -> GST Pricing & Tax Engine Preview -> Payment Terms & Installment Proposal -> Review & Finalize).
+  - `SaleDetailPage`: Comprehensive sale view showing immutable snapshots, HSN tax breakdown, payment summary, reservation countdown, and action modals.
+  - `SalesDashboardPage`: Real-time KPI summary cards, tax collection breakdown, vehicle sales breakdown, and recent sales feed.
+  - `TaxRuleManagementPage`: Master GST rule manager for Sultanpur branch with active/inactive toggles and rate configurator.
+  - Modals: `ReserveVehicleModal`, `ConfirmSaleModal`, `CancelSaleModal`.
+
 ---
 
 ## Automated Test Results
 
-### Summary: 13 Test Files, 101 Tests Executed, 101 Tests Passed (100% Pass Rate)
+### Summary: 15 Test Files, 126 Tests Executed, 126 Tests Passed (100% Pass Rate)
 
-#### Backend API Suite (`services/api`) — 78 Tests Passed:
+#### Backend API Suite (`services/api`) — 91 Tests Passed:
 
-1. `src/tests/supplier.test.ts` (5 tests passed):
+1. `src/tests/sales.test.ts` (13 tests passed):
+   - Tax calculation math: intra-state (UP 09: CGST 50% + SGST 50%) vs inter-state (IGST 100%), tax-exclusive vs tax-inclusive math.
+   - Live tax preview calculation endpoint accessible to authenticated staff.
+   - Customer eligibility checks (active customer search, archived customer sale rejection).
+   - Physical vehicle eligibility checks (rejects sale creation for SOLD or DAMAGED vehicles).
+   - Full payment sale workflow: STAFF creates draft sale, double-sale prevention verifies duplicate draft/reservation rejection, reservation locking, confirmation transitioning vehicle to `SOLD`.
+   - Installment sale creation with valid `proposedInstallment` handoff object.
+   - Double-sale prevention enforcing unique vehicle assignment on active sales.
+   - Sale cancellation releasing vehicle back to `IN_STOCK`.
+   - Admin-only cancellation restriction on `CONFIRMED` sales.
+   - Sales dashboard live aggregation metrics (turnover, tax collections, vehicle sales).
+   - A4 Tax Invoice PDF generation and authenticated streaming download with IDOR protection.
+   - Tax rule CRUD operations and default CGST/SGST/IGST rate derivation.
+   - Centralized RBAC enforcement across sales, reservations, confirmations, cancellations, and tax rules.
+2. `src/tests/supplier.test.ts` (5 tests passed):
    - Supplier registration with normalized uppercase code (`SUP-YYYYMMDD-XXXX`).
    - Phone and GSTIN format validation and deduplication checks.
    - Deactivation guard preventing deletion of suppliers with active purchase records.
    - Dynamic aggregation metrics calculation (orders, lifetime spend, active units).
    - Soft deactivation and reactivation workflows.
-2. `src/tests/inventory.test.ts` (11 tests passed):
+3. `src/tests/inventory.test.ts` (11 tests passed):
    - VehicleModel catalogue creation with unique compound index (`brand, modelName, variant, fuelType`).
    - Distinction between ICE Auto-Rickshaw specs and EV E-Rickshaw battery/motor specs.
    - Purchase order creation with duplicate invoice detection (`supplierId, invoiceNumber`).
@@ -184,7 +242,7 @@
    - Real-time MongoDB aggregation for inventory dashboard (valuation, status breakdowns, aging buckets).
    - Guard preventing deletion of vehicle models with existing inventory.
    - RBAC enforcement (STAFF blocked from stock mutation, permitted to view inventory and download documents).
-3. `src/tests/customer.test.ts` (28 tests passed):
+4. `src/tests/customer.test.ts` (28 tests passed):
    - Customer Registration & Validation:
      - Allows STAFF to create customer with server-generated unique code and masked identity numbers.
      - Rejects customer creation if primary phone is not a valid 10-digit Indian mobile number.
@@ -219,7 +277,7 @@
      - Forbids STAFF from reviewing or updating document status (403 Forbidden).
      - Forbids STAFF and MANAGER from deleting customer documents (Admin only; returns 403).
      - Allows ADMIN to delete customer document.
-4. `src/tests/auth.test.ts` (13 tests passed):
+5. `src/tests/auth.test.ts` (13 tests passed):
    - Owner Bootstrap: creates first owner, and rejects repeated owner initialization.
    - Owner can log in with valid credentials and receives HttpOnly refresh cookie & CSRF cookie.
    - Incorrect password is rejected with generic error (preventing enumeration).
@@ -233,7 +291,7 @@
    - Password reset tokens are single-use and invalidate sessions upon reset.
    - User enumeration is prevented in forgot-password.
    - CSRF protection blocks state-changing cookie requests without matching X-CSRF-Token.
-5. `src/tests/rbac.test.ts` (9 tests passed):
+6. `src/tests/rbac.test.ts` (9 tests passed):
    - STAFF cannot access ADMIN user management endpoints (receives 403).
    - MANAGER cannot access ADMIN user management endpoints (receives 403).
    - ADMIN can list users successfully.
@@ -243,26 +301,33 @@
    - Deactivated user loses access immediately on subsequent requests.
    - Last active ADMIN cannot be deactivated or locked (400 Bad Request).
    - Last active ADMIN cannot have their role changed to MANAGER or STAFF (400 Bad Request).
-6. `src/tests/health.test.ts` (3 tests passed):
+7. `src/tests/health.test.ts` (3 tests passed):
    - `/health/live` liveness probe.
    - `/health` full health check with database and storage status.
    - `/api/v1/health` versioned prefix mirror.
-7. `src/tests/logger.test.ts` (4 tests passed):
+8. `src/tests/logger.test.ts` (4 tests passed):
    - Aadhaar number (12-digit) masking in text.
    - PAN card number masking in text.
    - Bearer token masking in text.
    - Recursive object credential redaction (passwords, tokens, document payloads).
-8. `src/tests/env.test.ts` (3 tests passed):
+9. `src/tests/env.test.ts` (3 tests passed):
    - Valid configuration parsing.
    - Required MONGODB_URI validation.
    - Minimum JWT_SECRET length enforcement.
-9. `src/tests/apiResponse.test.ts` (2 tests passed):
-   - 404 standard error envelope.
-   - API root service descriptor.
+10. `src/tests/apiResponse.test.ts` (2 tests passed):
+    - 404 standard error envelope.
+    - API root service descriptor.
 
-#### Frontend Web Suite (`apps/web`) — 23 Tests Passed:
+#### Frontend Web Suite (`apps/web`) — 35 Tests Passed:
 
-1. `src/tests/inventory.test.ts` (10 tests passed):
+1. `src/tests/sales.test.ts` (12 tests passed):
+   - Tax rule creation validation (EV 5% rate, negative/excess rate rejection).
+   - Full payment sale schema validation with positive price and discount boundaries.
+   - Discount threshold validation (rejects discount > base vehicle price).
+   - Installment sale validation requiring `DOWN_PAYMENT_INSTALLMENT` payment plan and `proposedInstallment` object.
+   - Sale action schemas (reservation hours limits 1-720h, confirmation payment details, cancellation min 5-character reason).
+   - Centralized RBAC permission checks across ADMIN, MANAGER, and STAFF for sales, reservations, confirmations, cancellations, reports, and tax rules.
+2. `src/tests/inventory.test.ts` (10 tests passed):
    - Enforces RBAC permissions for Inventory, Suppliers, and Catalogue across ADMIN, MANAGER, and STAFF.
    - Validates supplierCreateSchema enforces Indian 10-digit phone and valid GSTIN format.
    - Enforces vehicleModelCreateSchema requires fuelType and model specs.
@@ -273,7 +338,7 @@
    - Validates GSTIN uppercase transformation and checksum format regex.
    - Tests inventory state machine transition rules (`IN_STOCK` to `RESERVED`, `DAMAGED`, `RETURNED`).
    - Validates vehicleDocumentUploadBodySchema enforces allowed document types.
-2. `src/tests/customer.test.ts` (7 tests passed):
+3. `src/tests/customer.test.ts` (7 tests passed):
    - Enforces RBAC permissions for Customer and Document operations across ADMIN, MANAGER, and STAFF.
    - Validates customerCreateSchema enforces Indian phone and pincode formatting.
    - Requires businessName when customerType is BUSINESS.
@@ -281,12 +346,12 @@
    - Requires remarks when rejecting KYC status.
    - Requires rejectionReason when rejecting a customer document.
    - Validates customerUpdateSchema allows partial updates and validates phone if provided.
-3. `src/tests/auth.test.ts` (4 tests passed):
+4. `src/tests/auth.test.ts` (4 tests passed):
    - Enforces centralized permission rules for ADMIN, MANAGER, and STAFF.
    - Validates password complexity regex.
    - Validates login schema rejects invalid emails and normalizes casing.
    - Validates createUserSchema strictly rejects ADMIN role.
-4. `src/tests/components.test.ts` (2 tests passed):
+5. `src/tests/components.test.ts` (2 tests passed):
    - Validates environment variable fallback.
    - Validates supported theme modes.
 
@@ -312,6 +377,6 @@
 - [x] **Module 01**: Complete Authentication & Role-Based Access Control (Completed & Verified).
 - [x] **Module 02**: Customer Registry & KYC Processing (Completed & Verified).
 - [x] **Module 03**: Rickshaw Inventory & Supplier Management (Completed & Verified).
-- [ ] **Module 04**: Sales Invoicing & Tax Calculation.
+- [x] **Module 04**: Sales Management, Vehicle Assignment & GST Invoicing (Completed & Verified).
 - [ ] **Module 05**: Down Payments, Installments (EMI), and Cash/UPI Receipts.
 - [ ] **Module 06**: Encrypted Document Vault & Dealership Audit Logs.

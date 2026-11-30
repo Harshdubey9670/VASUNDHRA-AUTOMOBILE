@@ -62,6 +62,15 @@ export type Permission =
   | 'customers:kyc:review'
   | 'sales:read'
   | 'sales:write'
+  | 'sales:create'
+  | 'sales:reserve'
+  | 'sales:confirm'
+  | 'sales:cancel'
+  | 'sales:reports'
+  | 'sales:discount:override'
+  | 'tax-rules:read'
+  | 'tax-rules:manage'
+  | 'invoices:download'
   | 'documents:read'
   | 'documents:upload'
   | 'documents:review'
@@ -97,6 +106,15 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'customers:kyc:review',
     'sales:read',
     'sales:write',
+    'sales:create',
+    'sales:reserve',
+    'sales:confirm',
+    'sales:cancel',
+    'sales:reports',
+    'sales:discount:override',
+    'tax-rules:read',
+    'tax-rules:manage',
+    'invoices:download',
     'documents:read',
     'documents:upload',
     'documents:review',
@@ -122,6 +140,12 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'customers:kyc:review',
     'sales:read',
     'sales:write',
+    'sales:create',
+    'sales:reserve',
+    'sales:confirm',
+    'sales:reports',
+    'tax-rules:read',
+    'invoices:download',
     'documents:read',
     'documents:upload',
     'documents:review',
@@ -135,6 +159,9 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'customers:read',
     'customers:write',
     'sales:read',
+    'sales:create',
+    'tax-rules:read',
+    'invoices:download',
     'documents:read',
     'documents:upload',
   ],

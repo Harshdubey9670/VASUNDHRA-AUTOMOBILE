@@ -186,6 +186,27 @@ autodesk/
 | `GET`    | `/stock/:id/documents/:documentId/download` | All Staff              | Generate short-lived presigned download URL for vehicle document              |
 | `DELETE` | `/stock/:id/documents/:documentId`          | ADMIN (CSRF)           | Delete vehicle document from storage and database                             |
 
+### Sales Management & GST Invoicing (`/api/v1/sales`)
+
+| Method   | Endpoint                | Access                 | Description                                                                       |
+| -------- | ----------------------- | ---------------------- | --------------------------------------------------------------------------------- |
+| `GET`    | `/`                     | All Staff              | List sales with text search, type, payment, and status filters                    |
+| `POST`   | `/`                     | All Staff (CSRF)       | Create draft sale (Full Payment or Down Payment + Installment proposal)           |
+| `GET`    | `/dashboard`            | All Staff              | Real-time sales turnover, tax collected, and vehicle sales (MongoDB aggregate)    |
+| `GET`    | `/customer-search`      | All Staff              | Search active customers for sale assignment                                       |
+| `GET`    | `/available-vehicles`   | All Staff              | List in-stock physical rickshaws available for sale assignment                    |
+| `POST`   | `/calculate-tax`        | All Staff              | Calculate intra-state/inter-state GST preview with itemized tax values            |
+| `GET`    | `/tax-rules`            | All Staff              | List master tax rules and HSN configurations                                      |
+| `POST`   | `/tax-rules`            | ADMIN (CSRF)           | Create dealership tax rule                                                        |
+| `PATCH`  | `/tax-rules/:id`        | ADMIN (CSRF)           | Update dealership tax rule                                                        |
+| `DELETE` | `/tax-rules/:id`        | ADMIN (CSRF)           | Soft-deactivate tax rule                                                          |
+| `GET`    | `/:id`                  | All Staff              | Get full sale details with frozen customer, vehicle, dealer & tax snapshots       |
+| `PATCH`  | `/:id`                  | All Staff (CSRF)       | Update draft sale details                                                         |
+| `POST`   | `/:id/reserve`          | ADMIN / MANAGER (CSRF) | Reserve physical vehicle for sale with auto-expiry release timer                  |
+| `POST`   | `/:id/confirm`          | ADMIN / MANAGER (CSRF) | Confirm sale, transition vehicle unit to `SOLD`, emit `StockMovement`             |
+| `POST`   | `/:id/cancel`           | ADMIN / MANAGER (CSRF) | Cancel sale with reason; releases vehicle back to `IN_STOCK` (Admin if CONFIRMED) |
+| `GET`    | `/:id/invoice/download` | All Staff              | Stream server-generated A4 Tax Invoice PDF (`pdfkit`) with authenticated access   |
+
 ---
 
 ## First Owner Initialization
@@ -234,7 +255,7 @@ npm run build
 # 4. Initialize Dealership Owner
 npm run bootstrap:owner
 
-# 5. Run Automated Verification Tests (101 tests across 13 suites)
+# 5. Run Automated Verification Tests (126 tests across 15 suites)
 npm test
 
 # 6. Start Development Servers (API: port 5000, Web: port 5173)
@@ -249,6 +270,6 @@ npm run dev
 - [x] **Module 01: Authentication, Dealership Staff & RBAC** (Complete & Verified)
 - [x] **Module 02: Customer Records & KYC Verification (Aadhaar / PAN)** (Complete & Verified)
 - [x] **Module 03: Auto & E-Rickshaw Inventory Management** (Complete & Verified)
-- [ ] **Module 04: Sales Invoicing & Tax Calculation**
+- [x] **Module 04: Sales Invoicing & Tax Calculation** (Complete & Verified)
 - [ ] **Module 05: Financing, Down Payments & Installments (EMI)**
 - [ ] **Module 06: Encrypted Document Vault & Audit Logs**

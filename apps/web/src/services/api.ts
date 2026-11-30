@@ -17,6 +17,12 @@ import type {
   InventoryDashboardSummary,
   InventoryReportsSummary,
   VehicleDocumentSummary,
+  SaleSummary,
+  SaleDetail,
+  TaxRuleSummary,
+  TaxRuleDetail,
+  TaxCalculationResult,
+  SalesDashboardSummary,
 } from '@autodesk/shared-types';
 import type {
   LoginInput,
@@ -46,6 +52,15 @@ import type {
   SingleVehicleStockCreateInput,
   VehicleStockStatusUpdateInput,
   VehicleInventoryQuery,
+  SaleCreateInput,
+  SaleUpdateInput,
+  SaleReserveInput,
+  SaleConfirmInput,
+  SaleCancelInput,
+  SaleQueryInput,
+  TaxRuleCreateInput,
+  TaxRuleUpdateInput,
+  TaxCalculationQueryInput,
 } from '@autodesk/validation';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1';
@@ -694,6 +709,158 @@ export async function getInventoryDashboardSummaryApi(): Promise<InventoryDashbo
 export async function getInventoryReportsApi(): Promise<InventoryReportsSummary> {
   const res = await apiFetch<InventoryReportsSummary>('/inventory/reports');
   return res.data;
+}
+
+// ===========================================================================
+// MODULE 04: SALES, INVOICING & TAX RULES API
+// ===========================================================================
+
+export async function searchCustomersApi(query: string): Promise<CustomerSummary[]> {
+  const res = await apiFetch<CustomerSummary[]>(
+    `/sales/customer-search?query=${encodeURIComponent(query)}`,
+  );
+  return res.data;
+}
+
+export async function getAvailableVehiclesApi(search?: string): Promise<VehicleInventorySummary[]> {
+  const query = search ? `?search=${encodeURIComponent(search)}` : '';
+  const res = await apiFetch<VehicleInventorySummary[]>(`/sales/available-vehicles${query}`);
+  return res.data;
+}
+
+export async function listTaxRulesApi(): Promise<TaxRuleSummary[]> {
+  const res = await apiFetch<TaxRuleSummary[]>('/sales/tax-rules');
+  return res.data;
+}
+
+export async function createTaxRuleApi(input: TaxRuleCreateInput): Promise<TaxRuleDetail> {
+  const res = await apiFetch<TaxRuleDetail>('/sales/tax-rules', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+  return res.data;
+}
+
+export async function updateTaxRuleApi(
+  id: string,
+  input: TaxRuleUpdateInput,
+): Promise<TaxRuleDetail> {
+  const res = await apiFetch<TaxRuleDetail>(`/sales/tax-rules/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+  return res.data;
+}
+
+export async function calculateTaxPreviewApi(
+  input: TaxCalculationQueryInput,
+): Promise<TaxCalculationResult> {
+  const res = await apiFetch<TaxCalculationResult>('/sales/calculate-tax', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+  return res.data;
+}
+
+export async function getSalesDashboardSummaryApi(): Promise<SalesDashboardSummary> {
+  const res = await apiFetch<SalesDashboardSummary>('/sales/dashboard');
+  return res.data;
+}
+
+export async function listSalesApi(query: Partial<SaleQueryInput> = {}): Promise<{
+  sales: SaleSummary[];
+  meta?: { total: number; page: number; limit: number; totalPages: number };
+}> {
+  const params = new URLSearchParams();
+  if (query.search) params.append('search', query.search);
+  if (query.saleType) params.append('saleType', query.saleType);
+  if (query.saleStatus) params.append('saleStatus', query.saleStatus);
+  if (query.paymentStatus) params.append('paymentStatus', query.paymentStatus);
+  if (query.page) params.append('page', String(query.page));
+  if (query.limit) params.append('limit', String(query.limit));
+
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const res = await apiFetch<SaleSummary[]>(`/sales${qs}`);
+  return {
+    sales: res.data,
+    meta: res.meta as
+      { total: number; page: number; limit: number; totalPages: number } | undefined,
+  };
+}
+
+export async function createSaleApi(input: SaleCreateInput): Promise<SaleDetail> {
+  const res = await apiFetch<SaleDetail>('/sales', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+  return res.data;
+}
+
+export async function getSaleByIdApi(id: string): Promise<SaleDetail> {
+  const res = await apiFetch<SaleDetail>(`/sales/${id}`);
+  return res.data;
+}
+
+export async function updateSaleApi(id: string, input: SaleUpdateInput): Promise<SaleDetail> {
+  const res = await apiFetch<SaleDetail>(`/sales/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+  return res.data;
+}
+
+export async function reserveVehicleForSaleApi(
+  id: string,
+  input: SaleReserveInput,
+): Promise<SaleDetail> {
+  const res = await apiFetch<SaleDetail>(`/sales/${id}/reserve`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+  return res.data;
+}
+
+export async function confirmSaleApi(id: string, input: SaleConfirmInput): Promise<SaleDetail> {
+  const res = await apiFetch<SaleDetail>(`/sales/${id}/confirm`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+  return res.data;
+}
+
+export async function cancelSaleApi(id: string, input: SaleCancelInput): Promise<SaleDetail> {
+  const res = await apiFetch<SaleDetail>(`/sales/${id}/cancel`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+  return res.data;
+}
+
+export async function downloadInvoicePdfApi(
+  saleId: string,
+  invoiceNumberOrCode: string,
+): Promise<void> {
+  const res = await fetch(`${API_BASE_URL}/sales/${saleId}/invoice/download`, {
+    method: 'GET',
+    credentials: 'include',
+    headers: {
+      Authorization: `Bearer ${localStorage.getItem('accessToken') || ''}`,
+    },
+  });
+
+  if (!res.ok) {
+    throw new Error(`Failed to download invoice PDF (HTTP ${res.status})`);
+  }
+
+  const blob = await res.blob();
+  const downloadUrl = window.URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = downloadUrl;
+  link.download = `${invoiceNumberOrCode}.pdf`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.URL.revokeObjectURL(downloadUrl);
 }
 
 export { API_BASE_URL };

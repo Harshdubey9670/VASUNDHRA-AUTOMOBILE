@@ -25,6 +25,11 @@ import { PurchaseDetailPage } from './pages/inventory/PurchaseDetailPage';
 import { InventoryListPage } from './pages/inventory/InventoryListPage';
 import { InventoryDetailPage } from './pages/inventory/InventoryDetailPage';
 import { InventoryDashboardPage } from './pages/inventory/InventoryDashboardPage';
+import { SalesListPage } from './pages/sales/SalesListPage';
+import { CreateSalePage } from './pages/sales/CreateSalePage';
+import { SaleDetailPage } from './pages/sales/SaleDetailPage';
+import { SalesDashboardPage } from './pages/sales/SalesDashboardPage';
+import { TaxRuleManagementPage } from './pages/sales/TaxRuleManagementPage';
 
 const AppContent: React.FC = () => {
   const [activeTab, setActiveTab] = useState<string>('foundation');
@@ -34,6 +39,7 @@ const AppContent: React.FC = () => {
   const [selectedModelId, setSelectedModelId] = useState<string>('');
   const [selectedPurchaseId, setSelectedPurchaseId] = useState<string>('');
   const [selectedVehicleId, setSelectedVehicleId] = useState<string>('');
+  const [selectedSaleId, setSelectedSaleId] = useState<string>('');
   const { user, isSessionExpired, closeSessionExpiredModal } = useAuth();
 
   const handleNavigate = (view: string, data?: unknown) => {
@@ -54,6 +60,9 @@ const AppContent: React.FC = () => {
     }
     if (view === 'vehicle-detail' && typeof data === 'string') {
       setSelectedVehicleId(data);
+    }
+    if (view === 'sale-detail' && typeof data === 'string') {
+      setSelectedSaleId(data);
     }
     setActiveTab(view);
   };
@@ -164,6 +173,40 @@ const AppContent: React.FC = () => {
           vehicleId={selectedVehicleId}
           onBack={() => setActiveTab('inventory')}
         />
+      )}
+
+      {/* Module 04 Sales & Invoices Pages */}
+      {activeTab === 'sales' && (
+        <SalesListPage
+          onSelectSale={(id) => {
+            setSelectedSaleId(id);
+            setActiveTab('sale-detail');
+          }}
+          onCreateSale={() => setActiveTab('create-sale')}
+          onViewDashboard={() => setActiveTab('sales-dashboard')}
+        />
+      )}
+      {activeTab === 'create-sale' && (
+        <CreateSalePage
+          onBack={() => setActiveTab('sales')}
+          onSaleCreated={(saleId) => {
+            setSelectedSaleId(saleId);
+            setActiveTab('sale-detail');
+          }}
+        />
+      )}
+      {activeTab === 'sale-detail' && (
+        <SaleDetailPage saleId={selectedSaleId} onBack={() => setActiveTab('sales')} />
+      )}
+      {activeTab === 'sales-dashboard' && (
+        <SalesDashboardPage
+          onBack={() => setActiveTab('sales')}
+          onNewSale={() => setActiveTab('create-sale')}
+          onManageTaxRules={() => setActiveTab('tax-rules')}
+        />
+      )}
+      {activeTab === 'tax-rules' && (
+        <TaxRuleManagementPage onBack={() => setActiveTab('sales-dashboard')} />
       )}
 
       {/* Module 01 Auth & User Management Pages */}

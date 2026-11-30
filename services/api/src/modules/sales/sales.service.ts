@@ -1,0 +1,794 @@
+import crypto from 'node:crypto';
+import mongoose from 'mongoose';
+import { Sale } from '../../models/sale.model.js';
+import { Customer } from '../../models/customer.model.js';
+import { VehicleInventory } from '../../models/vehicleInventory.model.js';
+import { StockMovement } from '../../models/stockMovement.model.js';
+import { TaxService, round2 } from './tax.service.js';
+import { AuditService } from '../../services/audit.service.js';
+import {
+  BadRequestError,
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+} from '../../utils/apiError.js';
+import type {
+  SaleCreateInput,
+  SaleUpdateInput,
+  SaleReserveInput,
+  SaleConfirmInput,
+  SaleCancelInput,
+  SaleQueryInput,
+} from '@autodesk/validation';
+import type {
+  SaleDetail,
+  SaleSummary,
+  SalesDashboardSummary,
+  UserRole,
+  CustomerBillingSnapshot,
+  VehicleSaleSnapshot,
+  TaxRuleSnapshot,
+  PaymentStatus,
+} from '@autodesk/shared-types';
+
+export class SalesService {
+  public static async generateSaleCode(): Promise<string> {
+    const today = new Date();
+    const dateStr = today.toISOString().slice(0, 10).replace(/-/g, '');
+
+    for (let attempts = 0; attempts < 10; attempts++) {
+      const randomHex = crypto.randomBytes(2).toString('hex').toUpperCase();
+      const code = `SALE-${dateStr}-${randomHex}`;
+      const existing = await Sale.exists({ saleCode: code });
+      if (!existing) {
+        return code;
+      }
+    }
+    return `SALE-${dateStr}-${Date.now().toString(36).slice(-4).toUpperCase()}`;
+  }
+
+  public static async generateInvoiceNumber(): Promise<string> {
+    const today = new Date();
+    const dateStr = today.toISOString().slice(0, 10).replace(/-/g, '');
+
+    for (let attempts = 0; attempts < 10; attempts++) {
+      const randomHex = crypto.randomBytes(2).toString('hex').toUpperCase();
+      const invoiceNumber = `INV-${dateStr}-${randomHex}`;
+      const existing = await Sale.exists({ invoiceNumber });
+      if (!existing) {
+        return invoiceNumber;
+      }
+    }
+    return `INV-${dateStr}-${Date.now().toString(36).slice(-4).toUpperCase()}`;
+  }
+
+  public static async createDraftSale(
+    input: SaleCreateInput,
+    userId: string,
+    _userRole: UserRole,
+  ): Promise<SaleDetail> {
+    // 1. Verify customer exists and is not archived
+    const customer = await Customer.findById(input.customerId);
+    if (!customer) {
+      throw new NotFoundError('Customer not found');
+    }
+    if (customer.isArchived) {
+      throw new BadRequestError('Cannot create sale for an archived customer profile');
+    }
+
+    // 2. Verify physical vehicle inventory exists and is IN_STOCK
+    const vehicle = await VehicleInventory.findById(input.vehicleInventoryId).populate(
+      'vehicleModelId',
+    );
+    if (!vehicle) {
+      throw new NotFoundError('Vehicle inventory item not found');
+    }
+    if (vehicle.currentStatus !== 'IN_STOCK') {
+      throw new BadRequestError(
+        `Vehicle is not available for sale. Current status is ${vehicle.currentStatus}`,
+      );
+    }
+
+    // Check if vehicle already has an active (DRAFT, RESERVED, or CONFIRMED) sale
+    const existingActiveSale = await Sale.findOne({
+      vehicleInventoryId: vehicle._id,
+      saleStatus: { $in: ['DRAFT', 'RESERVED', 'CONFIRMED'] },
+    });
+    if (existingActiveSale) {
+      throw new ConflictError(
+        `Vehicle is already assigned to active sale ${existingActiveSale.saleCode} (${existingActiveSale.saleStatus})`,
+      );
+    }
+
+    const vehicleModel = vehicle.vehicleModelId as unknown as {
+      _id: mongoose.Types.ObjectId;
+      brand: string;
+      modelName: string;
+      variant: string;
+      vehicleType: 'AUTO_RICKSHAW' | 'E_RICKSHAW';
+      fuelType: 'ELECTRIC' | 'CNG' | 'PETROL' | 'DIESEL' | 'LPG';
+      specifications?: {
+        batteryCapacity?: string;
+        motorPower?: string;
+      };
+    };
+
+    // 3. Tax calculation
+    const taxRule = await TaxService.findApplicableTaxRule(
+      input.taxRuleId,
+      vehicleModel.vehicleType,
+      vehicleModel.fuelType,
+    );
+
+    // Determine place of supply (Sultanpur UP is state 'Uttar Pradesh' / code '09')
+    const isCustomerInterState =
+      input.isInterState ??
+      (Boolean(customer.address.state) &&
+        customer.address.state.trim().toLowerCase() !== 'uttar pradesh' &&
+        customer.address.state.trim() !== '09');
+
+    const taxRate = taxRule ? taxRule.taxRate : vehicleModel.vehicleType === 'E_RICKSHAW' ? 5 : 28;
+    const hsnCode = taxRule
+      ? taxRule.hsnCode
+      : vehicleModel.vehicleType === 'E_RICKSHAW'
+        ? '870380'
+        : '8703';
+
+    const taxResult = TaxService.calculateTaxes({
+      basePrice: input.vehiclePrice,
+      discountAmount: input.discountAmount,
+      additionalCharges: input.additionalCharges,
+      taxRate,
+      cgstRate: taxRule?.cgstRate,
+      sgstRate: taxRule?.sgstRate,
+      igstRate: taxRule?.igstRate,
+      hsnCode,
+      isInterState: isCustomerInterState,
+      pricingMode: input.pricingMode || taxRule?.pricingMode || 'TAX_EXCLUSIVE',
+    });
+
+    // 4. Payment & installment amounts
+    const grandTotal = taxResult.grandTotal;
+    const amountPaidAtSale = input.amountPaidAtSale || 0;
+    const balanceAmount = Math.max(0, round2(grandTotal - amountPaidAtSale));
+
+    let paymentStatus: PaymentStatus = 'UNPAID';
+    if (amountPaidAtSale >= grandTotal && grandTotal > 0) {
+      paymentStatus = 'PAID';
+    } else if (amountPaidAtSale > 0) {
+      paymentStatus = 'PARTIALLY_PAID';
+    }
+
+    // 5. Create immutable snapshots
+    const customerSnapshot: CustomerBillingSnapshot = {
+      customerId: customer._id.toString(),
+      customerCode: customer.customerCode,
+      fullName: customer.fullName,
+      customerType: customer.customerType,
+      businessName: customer.businessName,
+      phone: customer.primaryPhone,
+      email: customer.email,
+      addressLine: [
+        customer.address.houseOrVillage,
+        customer.address.street,
+        customer.address.locality,
+      ]
+        .filter(Boolean)
+        .join(', '),
+      city: customer.address.city || 'Sultanpur',
+      state: customer.address.state || 'Uttar Pradesh',
+      stateCode: customer.address.state?.toLowerCase() === 'uttar pradesh' ? '09' : '99',
+      pincode: customer.address.pincode || '228001',
+      gstin: undefined, // Safe snapshot excluding sensitive KYC details
+    };
+
+    const vehicleSnapshot: VehicleSaleSnapshot = {
+      vehicleInventoryId: vehicle._id.toString(),
+      stockCode: vehicle.vehicleCode,
+      vehicleModelId: vehicleModel._id.toString(),
+      brand: vehicleModel.brand,
+      modelName: vehicleModel.modelName,
+      variant: vehicleModel.variant,
+      vehicleType: vehicleModel.vehicleType,
+      fuelType: vehicleModel.fuelType,
+      colour: vehicle.colour,
+      chassisNumber: vehicle.chassisNumber,
+      engineNumber: vehicle.engineNumber,
+      motorNumber: vehicle.motorNumber,
+      batteryDetails: {
+        capacity: vehicleModel.specifications?.batteryCapacity,
+        serialNumbers: vehicle.batterySerialNumbers,
+      },
+      manufacturingYear: new Date(vehicle.purchaseDate || Date.now()).getFullYear(),
+    };
+
+    const dealershipSnapshot = TaxService.getDefaultDealershipSnapshot();
+
+    const taxRuleSnapshot: TaxRuleSnapshot = {
+      taxRuleId: taxRule?._id.toString(),
+      ruleName:
+        taxRule?.ruleName ||
+        (vehicleModel.vehicleType === 'E_RICKSHAW'
+          ? 'Standard E-Rickshaw GST'
+          : 'Standard Auto-Rickshaw GST'),
+      hsnCode: taxResult.hsnCode,
+      taxRate: taxResult.taxRate,
+      cgstRate: taxResult.cgstRate,
+      sgstRate: taxResult.sgstRate,
+      igstRate: taxResult.igstRate,
+      isInterState: taxResult.isInterState,
+      pricingMode: input.pricingMode || 'TAX_EXCLUSIVE',
+    };
+
+    const saleCode = await this.generateSaleCode();
+
+    const sale = await Sale.create({
+      saleCode,
+      customerId: customer._id,
+      vehicleInventoryId: vehicle._id,
+      vehicleModelId: vehicleModel._id,
+      supplierId: vehicle.supplierId,
+      saleType: input.saleType,
+      saleStatus: 'DRAFT',
+      invoiceDate: input.invoiceDate ? new Date(input.invoiceDate) : new Date(),
+      deliveryDate: input.deliveryDate ? new Date(input.deliveryDate) : undefined,
+      vehiclePrice: taxResult.basePrice,
+      discountAmount: taxResult.discountAmount,
+      taxableAmount: taxResult.taxableAmount,
+      cgstRate: taxResult.cgstRate,
+      cgstAmount: taxResult.cgstAmount,
+      sgstRate: taxResult.sgstRate,
+      sgstAmount: taxResult.sgstAmount,
+      igstRate: taxResult.igstRate,
+      igstAmount: taxResult.igstAmount,
+      additionalCharges: taxResult.additionalCharges,
+      roundOff: taxResult.roundOff,
+      grandTotal: taxResult.grandTotal,
+      paymentPlan: input.paymentPlan,
+      downPaymentAmount: input.downPaymentAmount || 0,
+      amountPaidAtSale,
+      balanceAmount,
+      paymentStatus,
+      paymentMode: input.paymentMode,
+      paymentReference: input.paymentReference,
+      customerSnapshot,
+      vehicleSnapshot,
+      dealershipSnapshot,
+      taxRuleSnapshot,
+      proposedInstallment: input.proposedInstallment,
+      notes: input.notes,
+      createdBy: new mongoose.Types.ObjectId(userId),
+      updatedBy: new mongoose.Types.ObjectId(userId),
+    });
+
+    await AuditService.record({
+      action: 'SALE_CREATE',
+      performedByUserId: userId,
+      targetEntity: 'Sale',
+      targetEntityId: sale._id.toString(),
+      metadata: {
+        saleCode,
+        saleType: input.saleType,
+        grandTotal,
+        customerId: customer._id.toString(),
+        vehicleInventoryId: vehicle._id.toString(),
+      },
+    });
+
+    return sale.toDetail();
+  }
+
+  public static async updateDraftSale(
+    saleId: string,
+    input: SaleUpdateInput,
+    userId: string,
+  ): Promise<SaleDetail> {
+    const sale = await Sale.findById(saleId);
+    if (!sale) {
+      throw new NotFoundError('Sale record not found');
+    }
+    if (sale.saleStatus !== 'DRAFT') {
+      throw new BadRequestError(
+        `Only DRAFT sales can be edited. Current status is ${sale.saleStatus}`,
+      );
+    }
+
+    const vehiclePrice = input.vehiclePrice !== undefined ? input.vehiclePrice : sale.vehiclePrice;
+    const discountAmount =
+      input.discountAmount !== undefined ? input.discountAmount : sale.discountAmount;
+    const additionalCharges =
+      input.additionalCharges !== undefined ? input.additionalCharges : sale.additionalCharges;
+
+    if (discountAmount > vehiclePrice) {
+      throw new BadRequestError('Discount amount cannot exceed vehicle base price');
+    }
+
+    const taxResult = TaxService.calculateTaxes({
+      basePrice: vehiclePrice,
+      discountAmount,
+      additionalCharges,
+      taxRate: sale.taxRuleSnapshot.taxRate,
+      cgstRate: sale.taxRuleSnapshot.cgstRate,
+      sgstRate: sale.taxRuleSnapshot.sgstRate,
+      igstRate: sale.taxRuleSnapshot.igstRate,
+      hsnCode: sale.taxRuleSnapshot.hsnCode,
+      isInterState:
+        input.isInterState !== undefined ? input.isInterState : sale.taxRuleSnapshot.isInterState,
+      pricingMode: input.pricingMode || sale.taxRuleSnapshot.pricingMode,
+    });
+
+    const grandTotal = taxResult.grandTotal;
+    const amountPaidAtSale =
+      input.amountPaidAtSale !== undefined ? input.amountPaidAtSale : sale.amountPaidAtSale;
+    const balanceAmount = Math.max(0, round2(grandTotal - amountPaidAtSale));
+
+    let paymentStatus: PaymentStatus = 'UNPAID';
+    if (amountPaidAtSale >= grandTotal && grandTotal > 0) {
+      paymentStatus = 'PAID';
+    } else if (amountPaidAtSale > 0) {
+      paymentStatus = 'PARTIALLY_PAID';
+    }
+
+    sale.vehiclePrice = taxResult.basePrice;
+    sale.discountAmount = taxResult.discountAmount;
+    sale.taxableAmount = taxResult.taxableAmount;
+    sale.cgstRate = taxResult.cgstRate;
+    sale.cgstAmount = taxResult.cgstAmount;
+    sale.sgstRate = taxResult.sgstRate;
+    sale.sgstAmount = taxResult.sgstAmount;
+    sale.igstRate = taxResult.igstRate;
+    sale.igstAmount = taxResult.igstAmount;
+    sale.additionalCharges = taxResult.additionalCharges;
+    sale.roundOff = taxResult.roundOff;
+    sale.grandTotal = taxResult.grandTotal;
+
+    if (input.paymentPlan) sale.paymentPlan = input.paymentPlan;
+    if (input.downPaymentAmount !== undefined) sale.downPaymentAmount = input.downPaymentAmount;
+    sale.amountPaidAtSale = amountPaidAtSale;
+    sale.balanceAmount = balanceAmount;
+    sale.paymentStatus = paymentStatus;
+    if (input.paymentMode) sale.paymentMode = input.paymentMode;
+    if (input.paymentReference !== undefined) sale.paymentReference = input.paymentReference;
+    if (input.proposedInstallment) sale.proposedInstallment = input.proposedInstallment;
+    if (input.deliveryDate) sale.deliveryDate = new Date(input.deliveryDate);
+    if (input.notes !== undefined) sale.notes = input.notes;
+    sale.updatedBy = new mongoose.Types.ObjectId(userId);
+
+    await sale.save();
+
+    await AuditService.record({
+      action: 'SALE_UPDATE',
+      performedByUserId: userId,
+      targetEntity: 'Sale',
+      targetEntityId: sale._id.toString(),
+      metadata: { saleCode: sale.saleCode, grandTotal },
+    });
+
+    return sale.toDetail();
+  }
+
+  public static async reserveVehicleForSale(
+    saleId: string,
+    input: SaleReserveInput,
+    userId: string,
+  ): Promise<SaleDetail> {
+    const sale = await Sale.findById(saleId);
+    if (!sale) {
+      throw new NotFoundError('Sale record not found');
+    }
+    if (sale.saleStatus !== 'DRAFT') {
+      throw new BadRequestError(`Cannot reserve vehicle for sale in status ${sale.saleStatus}`);
+    }
+
+    // Atomically transition vehicle from IN_STOCK to RESERVED
+    const vehicle = await VehicleInventory.findOneAndUpdate(
+      { _id: sale.vehicleInventoryId, currentStatus: 'IN_STOCK' },
+      { currentStatus: 'RESERVED', updatedBy: new mongoose.Types.ObjectId(userId) },
+      { new: true },
+    );
+
+    if (!vehicle) {
+      throw new ConflictError(
+        'Vehicle is no longer available in stock to be reserved. It may have been sold or reserved concurrently.',
+      );
+    }
+
+    const hours = input.reservationHours || 48;
+    const reservedAt = new Date();
+    const reservedUntil = new Date(reservedAt.getTime() + hours * 3600000);
+    const reservationReference = `RES-${Date.now().toString(36).toUpperCase()}`;
+
+    // Record stock movement
+    await StockMovement.create({
+      vehicleInventoryId: vehicle._id,
+      previousStatus: 'IN_STOCK',
+      newStatus: 'RESERVED',
+      reason: `Vehicle reserved for sale ${sale.saleCode} (valid for ${hours}h)`,
+      changedBy: new mongoose.Types.ObjectId(userId),
+      timestamp: reservedAt,
+    });
+
+    sale.saleStatus = 'RESERVED';
+    sale.reservedAt = reservedAt;
+    sale.reservedUntil = reservedUntil;
+    sale.reservedBy = new mongoose.Types.ObjectId(userId);
+    sale.reservationReference = reservationReference;
+    if (input.notes) sale.notes = input.notes;
+    sale.updatedBy = new mongoose.Types.ObjectId(userId);
+
+    await sale.save();
+
+    await AuditService.record({
+      action: 'SALE_RESERVE',
+      performedByUserId: userId,
+      targetEntity: 'Sale',
+      targetEntityId: sale._id.toString(),
+      metadata: {
+        saleCode: sale.saleCode,
+        reservationReference,
+        reservedUntil: reservedUntil.toISOString(),
+      },
+    });
+
+    return sale.toDetail();
+  }
+
+  public static async confirmSale(
+    saleId: string,
+    input: SaleConfirmInput,
+    userId: string,
+    _userRole: UserRole,
+  ): Promise<SaleDetail> {
+    const sale = await Sale.findById(saleId);
+    if (!sale) {
+      throw new NotFoundError('Sale record not found');
+    }
+    if (sale.saleStatus !== 'DRAFT' && sale.saleStatus !== 'RESERVED') {
+      throw new BadRequestError(`Cannot confirm sale with current status ${sale.saleStatus}`);
+    }
+
+    // Atomically transition vehicle from IN_STOCK or RESERVED to SOLD
+    const vehicle = await VehicleInventory.findOneAndUpdate(
+      {
+        _id: sale.vehicleInventoryId,
+        currentStatus: { $in: ['IN_STOCK', 'RESERVED'] },
+      },
+      {
+        currentStatus: 'SOLD',
+        updatedBy: new mongoose.Types.ObjectId(userId),
+      },
+      { new: true },
+    );
+
+    if (!vehicle) {
+      throw new ConflictError(
+        'Vehicle could not be confirmed as SOLD. Vehicle status has changed or was claimed concurrently.',
+      );
+    }
+
+    const invoiceNumber = await this.generateInvoiceNumber();
+    const confirmedAt = new Date();
+
+    // Record stock movement
+    await StockMovement.create({
+      vehicleInventoryId: vehicle._id,
+      previousStatus: sale.saleStatus === 'RESERVED' ? 'RESERVED' : 'IN_STOCK',
+      newStatus: 'SOLD',
+      reason: `Vehicle sold under invoice ${invoiceNumber} (Sale ${sale.saleCode})`,
+      changedBy: new mongoose.Types.ObjectId(userId),
+      timestamp: confirmedAt,
+    });
+
+    if (input.amountPaidAtSale !== undefined) {
+      sale.amountPaidAtSale = input.amountPaidAtSale;
+      sale.balanceAmount = Math.max(0, round2(sale.grandTotal - input.amountPaidAtSale));
+      if (sale.amountPaidAtSale >= sale.grandTotal) {
+        sale.paymentStatus = 'PAID';
+      } else if (sale.amountPaidAtSale > 0) {
+        sale.paymentStatus = 'PARTIALLY_PAID';
+      }
+    }
+    if (input.paymentMode) sale.paymentMode = input.paymentMode;
+    if (input.paymentReference) sale.paymentReference = input.paymentReference;
+    if (input.deliveryDate) sale.deliveryDate = new Date(input.deliveryDate);
+    if (input.notes) sale.notes = input.notes;
+
+    sale.saleStatus = 'CONFIRMED';
+    sale.invoiceNumber = invoiceNumber;
+    sale.confirmedAt = confirmedAt;
+    sale.confirmedBy = new mongoose.Types.ObjectId(userId);
+    sale.updatedBy = new mongoose.Types.ObjectId(userId);
+
+    await sale.save();
+
+    await AuditService.record({
+      action: 'SALE_CONFIRM',
+      performedByUserId: userId,
+      targetEntity: 'Sale',
+      targetEntityId: sale._id.toString(),
+      metadata: {
+        saleCode: sale.saleCode,
+        invoiceNumber,
+        grandTotal: sale.grandTotal,
+        paymentStatus: sale.paymentStatus,
+      },
+    });
+
+    return sale.toDetail();
+  }
+
+  public static async cancelSale(
+    saleId: string,
+    input: SaleCancelInput,
+    userId: string,
+    userRole: UserRole,
+  ): Promise<SaleDetail> {
+    const sale = await Sale.findById(saleId);
+    if (!sale) {
+      throw new NotFoundError('Sale record not found');
+    }
+    if (sale.saleStatus === 'CANCELLED') {
+      throw new BadRequestError('Sale is already cancelled');
+    }
+
+    // Only ADMIN can cancel a CONFIRMED sale!
+    if (sale.saleStatus === 'CONFIRMED' && userRole !== 'ADMIN') {
+      throw new ForbiddenError('Only an administrator can cancel an issued and confirmed sale');
+    }
+
+    const cancelledAt = new Date();
+
+    if (sale.saleStatus === 'RESERVED') {
+      // Revert vehicle to IN_STOCK safely
+      await VehicleInventory.findByIdAndUpdate(sale.vehicleInventoryId, {
+        currentStatus: 'IN_STOCK',
+        updatedBy: new mongoose.Types.ObjectId(userId),
+      });
+
+      await StockMovement.create({
+        vehicleInventoryId: sale.vehicleInventoryId,
+        previousStatus: 'RESERVED',
+        newStatus: 'IN_STOCK',
+        reason: `Reservation released due to sale cancellation (${sale.saleCode}): ${input.cancellationReason}`,
+        changedBy: new mongoose.Types.ObjectId(userId),
+        timestamp: cancelledAt,
+      });
+    }
+
+    sale.saleStatus = 'CANCELLED';
+    sale.cancellationReason = input.cancellationReason;
+    sale.cancelledAt = cancelledAt;
+    sale.cancelledBy = new mongoose.Types.ObjectId(userId);
+    sale.updatedBy = new mongoose.Types.ObjectId(userId);
+
+    await sale.save();
+
+    await AuditService.record({
+      action: 'SALE_CANCEL',
+      performedByUserId: userId,
+      targetEntity: 'Sale',
+      targetEntityId: sale._id.toString(),
+      metadata: {
+        saleCode: sale.saleCode,
+        reason: input.cancellationReason,
+      },
+    });
+
+    return sale.toDetail();
+  }
+
+  public static async checkAndReleaseExpiredReservations(): Promise<{ releasedCount: number }> {
+    const now = new Date();
+    const expiredSales = await Sale.find({
+      saleStatus: 'RESERVED',
+      reservedUntil: { $lte: now },
+    });
+
+    let releasedCount = 0;
+    for (const sale of expiredSales) {
+      await VehicleInventory.findOneAndUpdate(
+        { _id: sale.vehicleInventoryId, currentStatus: 'RESERVED' },
+        { currentStatus: 'IN_STOCK' },
+      );
+
+      await StockMovement.create({
+        vehicleInventoryId: sale.vehicleInventoryId,
+        previousStatus: 'RESERVED',
+        newStatus: 'IN_STOCK',
+        reason: `Automated release: Reservation window expired for sale ${sale.saleCode}`,
+        changedBy: sale.reservedBy || sale.createdBy,
+        timestamp: now,
+      });
+
+      sale.saleStatus = 'DRAFT';
+      sale.notes =
+        (sale.notes ? sale.notes + '\n' : '') + `Reservation expired at ${now.toISOString()}`;
+      await sale.save();
+
+      await AuditService.record({
+        action: 'RESERVATION_EXPIRED_RELEASE',
+        performedByUserId: (sale.reservedBy || sale.createdBy).toString(),
+        targetEntity: 'Sale',
+        targetEntityId: sale._id.toString(),
+        metadata: { saleCode: sale.saleCode },
+      });
+
+      releasedCount++;
+    }
+
+    return { releasedCount };
+  }
+
+  public static async getSales(query: SaleQueryInput): Promise<{
+    sales: SaleSummary[];
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+  }> {
+    const filter: Record<string, unknown> = {};
+
+    if (query.saleType) filter.saleType = query.saleType;
+    if (query.saleStatus) filter.saleStatus = query.saleStatus;
+    if (query.paymentStatus) filter.paymentStatus = query.paymentStatus;
+    if (query.customerId) filter.customerId = new mongoose.Types.ObjectId(query.customerId);
+    if (query.vehicleInventoryId)
+      filter.vehicleInventoryId = new mongoose.Types.ObjectId(query.vehicleInventoryId);
+
+    if (query.fromDate || query.toDate) {
+      const dateFilter: Record<string, Date> = {};
+      if (query.fromDate) dateFilter.$gte = new Date(query.fromDate);
+      if (query.toDate) dateFilter.$lte = new Date(query.toDate);
+      filter.invoiceDate = dateFilter;
+    }
+
+    if (query.search) {
+      const regex = new RegExp(query.search.trim(), 'i');
+      filter.$or = [
+        { saleCode: regex },
+        { invoiceNumber: regex },
+        { 'customerSnapshot.fullName': regex },
+        { 'customerSnapshot.phone': regex },
+        { 'vehicleSnapshot.chassisNumber': regex },
+      ];
+    }
+
+    const page = query.page || 1;
+    const limit = query.limit || 20;
+    const skip = (page - 1) * limit;
+
+    const sortOrder = query.sortOrder === 'asc' ? 1 : -1;
+    const sort: Record<string, 1 | -1> = { [query.sortBy || 'createdAt']: sortOrder };
+
+    const [sales, total] = await Promise.all([
+      Sale.find(filter).sort(sort).skip(skip).limit(limit),
+      Sale.countDocuments(filter),
+    ]);
+
+    return {
+      sales: sales.map((s) => s.toSummary()),
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit) || 1,
+    };
+  }
+
+  public static async getSaleById(id: string): Promise<SaleDetail> {
+    const sale = await Sale.findById(id);
+    if (!sale) {
+      throw new NotFoundError('Sale record not found');
+    }
+    return sale.toDetail();
+  }
+
+  public static async getDashboardSummary(): Promise<SalesDashboardSummary> {
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+
+    const [totalsAgg, salesTodayCount, salesThisMonthCount, statusAgg] = await Promise.all([
+      // Aggregation for confirmed sales financial metrics
+      Sale.aggregate([
+        { $match: { saleStatus: 'CONFIRMED' } },
+        {
+          $group: {
+            _id: null,
+            totalConfirmedSales: { $sum: 1 },
+            fullPaymentCount: {
+              $sum: { $cond: [{ $eq: ['$saleType', 'FULL_PAYMENT'] }, 1, 0] },
+            },
+            installmentCount: {
+              $sum: { $cond: [{ $eq: ['$saleType', 'INSTALLMENT'] }, 1, 0] },
+            },
+            totalInvoiceValue: { $sum: '$grandTotal' },
+            totalAmountPaid: { $sum: '$amountPaidAtSale' },
+            totalOutstandingBalance: { $sum: '$balanceAmount' },
+            totalDiscounts: { $sum: '$discountAmount' },
+            totalTaxCollected: {
+              $sum: { $add: ['$cgstAmount', '$sgstAmount', '$igstAmount'] },
+            },
+            cgstCollected: { $sum: '$cgstAmount' },
+            sgstCollected: { $sum: '$sgstAmount' },
+            igstCollected: { $sum: '$igstAmount' },
+            autoRickshawSold: {
+              $sum: { $cond: [{ $eq: ['$vehicleSnapshot.vehicleType', 'AUTO_RICKSHAW'] }, 1, 0] },
+            },
+            eRickshawSold: {
+              $sum: { $cond: [{ $eq: ['$vehicleSnapshot.vehicleType', 'E_RICKSHAW'] }, 1, 0] },
+            },
+          },
+        },
+      ]),
+      // Confirmed sales today
+      Sale.countDocuments({
+        saleStatus: 'CONFIRMED',
+        confirmedAt: { $gte: startOfToday },
+      }),
+      // Confirmed sales this month
+      Sale.countDocuments({
+        saleStatus: 'CONFIRMED',
+        confirmedAt: { $gte: startOfMonth },
+      }),
+      // Status breakdown
+      Sale.aggregate([
+        {
+          $group: {
+            _id: '$saleStatus',
+            count: { $sum: 1 },
+          },
+        },
+      ]),
+    ]);
+
+    const totals = totalsAgg[0] || {
+      totalConfirmedSales: 0,
+      fullPaymentCount: 0,
+      installmentCount: 0,
+      totalInvoiceValue: 0,
+      totalAmountPaid: 0,
+      totalOutstandingBalance: 0,
+      totalDiscounts: 0,
+      totalTaxCollected: 0,
+      cgstCollected: 0,
+      sgstCollected: 0,
+      igstCollected: 0,
+      autoRickshawSold: 0,
+      eRickshawSold: 0,
+    };
+
+    const statusCounts: Record<string, number> = {
+      DRAFT: 0,
+      RESERVED: 0,
+      CONFIRMED: 0,
+      CANCELLED: 0,
+    };
+    for (const item of statusAgg) {
+      if (item._id) {
+        statusCounts[item._id] = item.count;
+      }
+    }
+
+    return {
+      totalConfirmedSales: totals.totalConfirmedSales || 0,
+      salesToday: salesTodayCount,
+      salesThisMonth: salesThisMonthCount,
+      fullPaymentCount: totals.fullPaymentCount || 0,
+      installmentCount: totals.installmentCount || 0,
+      totalInvoiceValue: round2(totals.totalInvoiceValue || 0),
+      totalAmountPaid: round2(totals.totalAmountPaid || 0),
+      totalOutstandingBalance: round2(totals.totalOutstandingBalance || 0),
+      totalDiscounts: round2(totals.totalDiscounts || 0),
+      totalTaxCollected: round2(totals.totalTaxCollected || 0),
+      cgstCollected: round2(totals.cgstCollected || 0),
+      sgstCollected: round2(totals.sgstCollected || 0),
+      igstCollected: round2(totals.igstCollected || 0),
+      cancelledSalesCount: statusCounts.CANCELLED || 0,
+      vehiclesSoldByType: {
+        autoRickshaw: totals.autoRickshawSold || 0,
+        eRickshaw: totals.eRickshawSold || 0,
+      },
+      salesByStatus: statusCounts as Record<SaleStatus, number>,
+    };
+  }
+}

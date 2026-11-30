@@ -114,17 +114,17 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab }) => {
             label: 'Suppliers & Dist.',
             icon: <Building2 className="w-4 h-4" />,
           },
+          {
+            id: 'sales',
+            label: 'Sales & Invoices',
+            icon: <Receipt className="w-4 h-4" />,
+            badge: 'Module 04',
+          },
         ]
       : []),
   ];
 
   const futureModules = [
-    {
-      id: 'sales',
-      label: 'Sales & Invoices',
-      icon: <Receipt className="w-4 h-4" />,
-      tag: 'Module 04',
-    },
     {
       id: 'installments',
       label: 'EMI & Payments',

@@ -11,6 +11,7 @@ import { userRoutes } from './modules/user/user.routes.js';
 import { customerRoutes } from './modules/customer/customer.routes.js';
 import { supplierRouter } from './modules/supplier/supplier.routes.js';
 import { inventoryRouter } from './modules/inventory/inventory.routes.js';
+import { salesRouter } from './modules/sales/sales.routes.js';
 import { NotFoundError } from './utils/apiError.js';
 
 export function createApp(): Express {
@@ -57,6 +58,9 @@ export function createApp(): Express {
   // Module 03: Rickshaw Inventory & Supplier Management Routes
   app.use(`${config.API_PREFIX}/suppliers`, supplierRouter);
   app.use(`${config.API_PREFIX}/inventory`, inventoryRouter);
+
+  // Module 04: Sales Management, Vehicle Assignment & GST Invoicing Routes
+  app.use(`${config.API_PREFIX}/sales`, salesRouter);
 
   // Root redirect / basic info
   app.get('/', (_req, res) => {

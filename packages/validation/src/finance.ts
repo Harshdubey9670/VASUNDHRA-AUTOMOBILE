@@ -1,11 +1,12 @@
 import { z } from 'zod';
 import { objectIdSchema } from './common.js';
+import { paymentModeEnum } from './sales.js';
 
 export const paymentRecordSchema = z.object({
   saleId: objectIdSchema,
   customerId: objectIdSchema,
   amount: z.number().positive('Amount must be positive'),
-  paymentMode: z.enum(['CASH', 'UPI', 'NEFT_RTGS', 'CHEQUE', 'CARD']),
+  paymentMode: paymentModeEnum,
   transactionReference: z.string().trim().optional(),
   notes: z.string().trim().optional(),
 });

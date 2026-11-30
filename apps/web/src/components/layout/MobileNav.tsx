@@ -9,6 +9,7 @@ import {
   FileSpreadsheet,
   Building2,
   TrendingUp,
+  Receipt,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
@@ -60,6 +61,11 @@ export const MobileNav: React.FC<MobileNavProps> = ({
             id: 'suppliers',
             label: 'Suppliers & Dist.',
             icon: <Building2 className="w-5 h-5" />,
+          },
+          {
+            id: 'sales',
+            label: 'Sales & Invoices',
+            icon: <Receipt className="w-5 h-5" />,
           },
         ]
       : []),
