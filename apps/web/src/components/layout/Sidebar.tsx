@@ -12,6 +12,9 @@ import {
   Info,
   Shield,
   KeyRound,
+  TrendingUp,
+  FileSpreadsheet,
+  Building2,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { Badge } from '../ui/Badge';
@@ -75,7 +78,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab }) => {
       : []),
   ];
 
-  // Module 02 & Dealership operations navigation items
+  // Module 02 & Module 03 Dealership operations navigation items
   const dealershipNavItems = [
     ...(isAuthenticated
       ? [
@@ -85,17 +88,37 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab }) => {
             icon: <Users className="w-4 h-4" />,
             badge: 'Module 02',
           },
+          {
+            id: 'inventory-dashboard',
+            label: 'Stock Operations',
+            icon: <TrendingUp className="w-4 h-4" />,
+            badge: 'Module 03',
+          },
+          {
+            id: 'inventory',
+            label: 'Rickshaw Inventory',
+            icon: <Car className="w-4 h-4" />,
+          },
+          {
+            id: 'purchases',
+            label: 'Purchase Orders',
+            icon: <FileSpreadsheet className="w-4 h-4" />,
+          },
+          {
+            id: 'vehicle-models',
+            label: 'Vehicle Catalogue',
+            icon: <Layers className="w-4 h-4" />,
+          },
+          {
+            id: 'suppliers',
+            label: 'Suppliers & Dist.',
+            icon: <Building2 className="w-4 h-4" />,
+          },
         ]
       : []),
   ];
 
   const futureModules = [
-    {
-      id: 'vehicles',
-      label: 'Rickshaw Inventory',
-      icon: <Car className="w-4 h-4" />,
-      tag: 'Module 03',
-    },
     {
       id: 'sales',
       label: 'Sales & Invoices',

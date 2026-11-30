@@ -9,6 +9,8 @@ import { healthRoutes } from './modules/health/health.routes.js';
 import { authRoutes } from './modules/auth/auth.routes.js';
 import { userRoutes } from './modules/user/user.routes.js';
 import { customerRoutes } from './modules/customer/customer.routes.js';
+import { supplierRouter } from './modules/supplier/supplier.routes.js';
+import { inventoryRouter } from './modules/inventory/inventory.routes.js';
 import { NotFoundError } from './utils/apiError.js';
 
 export function createApp(): Express {
@@ -51,6 +53,10 @@ export function createApp(): Express {
 
   // Module 02: Customer Registry & KYC Processing Routes
   app.use(`${config.API_PREFIX}/customers`, customerRoutes);
+
+  // Module 03: Rickshaw Inventory & Supplier Management Routes
+  app.use(`${config.API_PREFIX}/suppliers`, supplierRouter);
+  app.use(`${config.API_PREFIX}/inventory`, inventoryRouter);
 
   // Root redirect / basic info
   app.get('/', (_req, res) => {

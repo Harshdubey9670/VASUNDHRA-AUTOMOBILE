@@ -5,7 +5,7 @@
 - **Branch**: Sultanpur, Uttar Pradesh, India
 - **Dealership Profile**: Auto-Rickshaw & E-Rickshaw Dealership
 - **Authorized Users**: 2–3 Staff (Owner/Admin, Manager, Staff)
-- **Current Phase**: Module 02 Complete & Verified (Phase 0 Foundation + Module 01 Auth & RBAC + Module 02 Customer Registry & KYC Processing)
+- **Current Phase**: Module 03 Complete & Verified (Phase 0 Foundation + Module 01 Auth & RBAC + Module 02 Customer Registry & KYC Processing + Module 03 Rickshaw Inventory & Supplier Management)
 
 ---
 
@@ -104,15 +104,87 @@
   - `DocumentReviewModal`: Document verification modal with required rejection reasons.
   - Navigation: Promoted "Customers & KYC" to live Dealership Registry section in desktop sidebar (`Sidebar.tsx`) and mobile navigation (`MobileNav.tsx`).
 
+### Module 03: Rickshaw Inventory & Supplier Management (Completed & Verified)
+
+- **Database Models**:
+  - `Supplier`:
+    - Server-controlled unique `supplierCode` (format `SUP-YYYYMMDD-XXXX`), uppercase, collision-resistant.
+    - Fields: `supplierType` (`DISTRIBUTOR`, `MANUFACTURER`, `DEALER`, `OTHER`), `companyName`, `contactPerson`, `phone` (10-digit normalized), `alternatePhone`, `email` (normalized lowercase), `address` (street, city, state, pincode), `gstin` (normalized uppercase 15-character format), `notes`, `status` (`ACTIVE`, `INACTIVE`), `createdBy`, `updatedBy`, timestamps.
+    - Deletion Guard: Hard deactivation/deletion is strictly prohibited if associated with purchase orders or vehicle inventory.
+    - Live Aggregations: Dynamic computation of total purchase orders, lifetime spend, and active stock count without synthetic balances.
+  - `VehicleModel` (Master Catalogue):
+    - Represents master vehicle make/model configurations rather than individual physical units.
+    - Fields: `vehicleType` (`AUTO_RICKSHAW`, `E_RICKSHAW`), `brand`, `modelName`, `variant`, `fuelType` (`ELECTRIC`, `CNG`, `PETROL`, `DIESEL`, `LPG`), `seatingCapacity`, `colourOptions`, `specifications` (structured battery capacity, motor power, engine displacement, mileage, charging time), `description`, `status` (`ACTIVE`, `INACTIVE`), `createdBy`, `updatedBy`, timestamps.
+    - Unique compound index on `(brand, modelName, variant, fuelType)`.
+    - Deletion Guard: Cannot be deleted if physical inventory units are linked.
+  - `PurchaseEntry`:
+    - Tracks supplier procurement and bulk inventory receiving.
+    - Server-controlled unique `purchaseCode` (format `PUR-YYYYMMDD-XXXX`).
+    - Fields: `supplierId`, `invoiceNumber`, `invoiceDate`, `purchaseDate`, `items` (vehicle model, quantity, unit price, tax, total), `subtotal`, `taxAmount`, `additionalCharges`, `totalAmount`, `status` (`ORDERED`, `RECEIVED`, `PARTIALLY_RECEIVED`, `CANCELLED`), `notes`, `createdBy`, `updatedBy`, timestamps.
+    - Duplicate Guard: Checks for duplicate `(supplierId, invoiceNumber)` to prevent double billing, supporting explicit administrative overrides.
+  - `VehicleInventory` (Individual Physical Rickshaws):
+    - Individual unit tracking for physical rickshaws in the Sultanpur showroom/yard.
+    - Fields: `stockCode` (unique `VEH-YYYYMMDD-XXXX`), `vehicleModelId`, `purchaseEntryId` (optional for direct intake), `supplierId` (optional), `chassisNumber` (unique uppercase), `engineNumber` (ICE auto-rickshaws, uppercase, sparse/partial index), `motorNumber` (E-rickshaws, uppercase, sparse/partial index), `colour`, `manufacturingYear`, `batteryDetails` (make, capacity, serial numbers for EV models), `chargerSerialNumber`, `stockStatus` (`IN_STOCK`, `RESERVED`, `SOLD`, `DAMAGED`, `RETURNED`), `purchasePrice`, `additionalCosts`, `landedCost` (server-calculated: `purchasePrice + additionalCosts`), `sellingPrice` (optional MSRP/asking price), `location` (default Sultanpur Main Branch), `notes`, `receivedDate`, `createdBy`, `updatedBy`, timestamps.
+    - **Sparse Partial Unique Indexes**: `engineNumber` and `motorNumber` enforce uniqueness only when non-empty (`partialFilterExpression: { $type: 'string', $gt: '' }`), completely avoiding collisions on missing/null fields across ICE and EV types.
+  - `StockMovement`:
+    - Immutable event ledger tracking complete lifecycle history for each vehicle unit.
+    - Fields: `vehicleInventoryId`, `fromStatus`, `toStatus`, `reason`, `notes`, `referenceType`, `referenceId`, `performedBy`, `timestamp`.
+  - `VehicleDocument`:
+    - Document vault for physical rickshaws: `INVOICE`, `RC`, `INSURANCE`, `PUC`, `ROAD_TAX`, `PHOTO`, `OTHER`.
+    - Private S3-compatible encrypted storage with SHA-256 integrity checksums and 15-minute presigned download URLs.
+- **Strict Stock State Machine**:
+  - `IN_STOCK` -> `RESERVED`, `SOLD`, `DAMAGED`, `RETURNED`
+  - `RESERVED` -> `IN_STOCK`, `SOLD`
+  - `DAMAGED` -> `IN_STOCK`
+  - `RETURNED` -> `IN_STOCK`
+  - `SOLD` is a terminal state and cannot transition back to `IN_STOCK` through inventory management.
+  - Every status transition requires an audit reason and automatically appends an immutable entry to `StockMovement`.
+- **Live Aggregation Dashboards & Reports (Zero Mock Data)**:
+  - Live MongoDB aggregation pipelines calculate real-time inventory metrics:
+    - Total units in stock, reserved, sold, damaged, and returned.
+    - Total inventory valuation (aggregate purchase price and landed cost).
+    - Breakdown by vehicle type (`AUTO_RICKSHAW` vs `E_RICKSHAW`) and fuel type.
+    - Aging stock analysis into 30, 60, and 90+ day buckets.
+    - Supplier delivery volume, order counts, and active units in stock.
+- **Role-Based Access Control (RBAC)**:
+  - `ADMIN`: Full management of suppliers, vehicle models, purchase orders, receiving, inventory status updates, and vehicle document deletion.
+  - `MANAGER`: Full management of suppliers, vehicle models, purchase orders, receiving, inventory status updates, and document verification. Cannot delete vehicle documents or suppliers with records.
+  - `STAFF`: Read access to suppliers, vehicle models, purchase entries, and inventory. Can download vehicle documents. Cannot create or edit catalogue models, purchase entries, stock movements, or delete documents.
+- **Frontend Inventory & Supplier Suite (`apps/web`)**:
+  - `SupplierListPage` & `SupplierDetailPage`: Complete supplier management with live purchase order history, active stock counts, and deduplication alerts.
+  - `VehicleModelListPage` & `VehicleModelDetailPage`: Catalogue management distinguishing Auto-Rickshaws (fuel/displacement) and E-Rickshaws (batteries/motors).
+  - `PurchaseListPage` & `PurchaseDetailPage`: Purchase order tracking with receiving workflows generating physical stock items and duplicate invoice warnings.
+  - `InventoryListPage` & `InventoryDetailPage`: Yard and showroom physical inventory tracking with status pills, vehicle specs, battery tracking, stock movement history, and private document vault.
+  - `InventoryDashboardPage`: Real-time stock valuation, aging metrics, and category summaries computed directly via MongoDB aggregation.
+  - Integrated modals: `AddSupplierModal`, `EditSupplierModal`, `AddVehicleModelModal`, `CreatePurchaseModal`, `ReceiveStockModal`, `DirectStockAddModal`, `UpdateStockStatusModal`, and `VehicleDocUploadModal`.
+
 ---
 
 ## Automated Test Results
 
-### Summary: 10 Test Files, 75 Tests Executed, 75 Tests Passed (100% Pass Rate)
+### Summary: 13 Test Files, 101 Tests Executed, 101 Tests Passed (100% Pass Rate)
 
-#### Backend API Suite (`services/api`) — 62 Tests Passed:
+#### Backend API Suite (`services/api`) — 78 Tests Passed:
 
-1. `src/tests/customer.test.ts` (28 tests passed):
+1. `src/tests/supplier.test.ts` (5 tests passed):
+   - Supplier registration with normalized uppercase code (`SUP-YYYYMMDD-XXXX`).
+   - Phone and GSTIN format validation and deduplication checks.
+   - Deactivation guard preventing deletion of suppliers with active purchase records.
+   - Dynamic aggregation metrics calculation (orders, lifetime spend, active units).
+   - Soft deactivation and reactivation workflows.
+2. `src/tests/inventory.test.ts` (11 tests passed):
+   - VehicleModel catalogue creation with unique compound index (`brand, modelName, variant, fuelType`).
+   - Distinction between ICE Auto-Rickshaw specs and EV E-Rickshaw battery/motor specs.
+   - Purchase order creation with duplicate invoice detection (`supplierId, invoiceNumber`).
+   - Stock receiving workflow creating individual `VehicleInventory` physical units and initial `StockMovement` logs.
+   - Server-side landed cost calculation (`purchasePrice + additionalCosts`).
+   - Sparse partial unique index enforcement on `engineNumber` and `motorNumber` (no collisions on empty strings).
+   - Strict status transition state machine enforcement (`IN_STOCK` -> `RESERVED`, `DAMAGED`, `RETURNED`; invalid transitions blocked with 400).
+   - Document upload to private S3 storage with SHA-256 checksums and 15-minute presigned download URLs.
+   - Real-time MongoDB aggregation for inventory dashboard (valuation, status breakdowns, aging buckets).
+   - Guard preventing deletion of vehicle models with existing inventory.
+   - RBAC enforcement (STAFF blocked from stock mutation, permitted to view inventory and download documents).
+3. `src/tests/customer.test.ts` (28 tests passed):
    - Customer Registration & Validation:
      - Allows STAFF to create customer with server-generated unique code and masked identity numbers.
      - Rejects customer creation if primary phone is not a valid 10-digit Indian mobile number.
@@ -147,7 +219,7 @@
      - Forbids STAFF from reviewing or updating document status (403 Forbidden).
      - Forbids STAFF and MANAGER from deleting customer documents (Admin only; returns 403).
      - Allows ADMIN to delete customer document.
-2. `src/tests/auth.test.ts` (13 tests passed):
+4. `src/tests/auth.test.ts` (13 tests passed):
    - Owner Bootstrap: creates first owner, and rejects repeated owner initialization.
    - Owner can log in with valid credentials and receives HttpOnly refresh cookie & CSRF cookie.
    - Incorrect password is rejected with generic error (preventing enumeration).
@@ -161,7 +233,7 @@
    - Password reset tokens are single-use and invalidate sessions upon reset.
    - User enumeration is prevented in forgot-password.
    - CSRF protection blocks state-changing cookie requests without matching X-CSRF-Token.
-3. `src/tests/rbac.test.ts` (9 tests passed):
+5. `src/tests/rbac.test.ts` (9 tests passed):
    - STAFF cannot access ADMIN user management endpoints (receives 403).
    - MANAGER cannot access ADMIN user management endpoints (receives 403).
    - ADMIN can list users successfully.
@@ -171,26 +243,37 @@
    - Deactivated user loses access immediately on subsequent requests.
    - Last active ADMIN cannot be deactivated or locked (400 Bad Request).
    - Last active ADMIN cannot have their role changed to MANAGER or STAFF (400 Bad Request).
-4. `src/tests/health.test.ts` (3 tests passed):
+6. `src/tests/health.test.ts` (3 tests passed):
    - `/health/live` liveness probe.
    - `/health` full health check with database and storage status.
    - `/api/v1/health` versioned prefix mirror.
-5. `src/tests/logger.test.ts` (4 tests passed):
+7. `src/tests/logger.test.ts` (4 tests passed):
    - Aadhaar number (12-digit) masking in text.
    - PAN card number masking in text.
    - Bearer token masking in text.
    - Recursive object credential redaction (passwords, tokens, document payloads).
-6. `src/tests/env.test.ts` (3 tests passed):
+8. `src/tests/env.test.ts` (3 tests passed):
    - Valid configuration parsing.
    - Required MONGODB_URI validation.
    - Minimum JWT_SECRET length enforcement.
-7. `src/tests/apiResponse.test.ts` (2 tests passed):
+9. `src/tests/apiResponse.test.ts` (2 tests passed):
    - 404 standard error envelope.
    - API root service descriptor.
 
-#### Frontend Web Suite (`apps/web`) — 13 Tests Passed:
+#### Frontend Web Suite (`apps/web`) — 23 Tests Passed:
 
-1. `src/tests/customer.test.ts` (7 tests passed):
+1. `src/tests/inventory.test.ts` (10 tests passed):
+   - Enforces RBAC permissions for Inventory, Suppliers, and Catalogue across ADMIN, MANAGER, and STAFF.
+   - Validates supplierCreateSchema enforces Indian 10-digit phone and valid GSTIN format.
+   - Enforces vehicleModelCreateSchema requires fuelType and model specs.
+   - Validates purchaseEntryCreateSchema requires non-empty items array and positive quantities/prices.
+   - Validates receiveVehicleUnitSchema enforces unique chassisNumber and correct engine/motor rules.
+   - Enforces vehicleStockStatusUpdateSchema requires mandatory reason (min 3 chars).
+   - Validates singleVehicleStockCreateSchema handles direct stock intake.
+   - Validates GSTIN uppercase transformation and checksum format regex.
+   - Tests inventory state machine transition rules (`IN_STOCK` to `RESERVED`, `DAMAGED`, `RETURNED`).
+   - Validates vehicleDocumentUploadBodySchema enforces allowed document types.
+2. `src/tests/customer.test.ts` (7 tests passed):
    - Enforces RBAC permissions for Customer and Document operations across ADMIN, MANAGER, and STAFF.
    - Validates customerCreateSchema enforces Indian phone and pincode formatting.
    - Requires businessName when customerType is BUSINESS.
@@ -198,12 +281,12 @@
    - Requires remarks when rejecting KYC status.
    - Requires rejectionReason when rejecting a customer document.
    - Validates customerUpdateSchema allows partial updates and validates phone if provided.
-2. `src/tests/auth.test.ts` (4 tests passed):
+3. `src/tests/auth.test.ts` (4 tests passed):
    - Enforces centralized permission rules for ADMIN, MANAGER, and STAFF.
    - Validates password complexity regex.
    - Validates login schema rejects invalid emails and normalizes casing.
    - Validates createUserSchema strictly rejects ADMIN role.
-3. `src/tests/components.test.ts` (2 tests passed):
+4. `src/tests/components.test.ts` (2 tests passed):
    - Validates environment variable fallback.
    - Validates supported theme modes.
 
@@ -228,7 +311,7 @@
 
 - [x] **Module 01**: Complete Authentication & Role-Based Access Control (Completed & Verified).
 - [x] **Module 02**: Customer Registry & KYC Processing (Completed & Verified).
-- [ ] **Module 03**: Rickshaw Inventory (Auto & E-Rickshaw catalogue, Chassis/Motor tracking, Battery details).
+- [x] **Module 03**: Rickshaw Inventory & Supplier Management (Completed & Verified).
 - [ ] **Module 04**: Sales Invoicing & Tax Calculation.
 - [ ] **Module 05**: Down Payments, Installments (EMI), and Cash/UPI Receipts.
 - [ ] **Module 06**: Encrypted Document Vault & Dealership Audit Logs.

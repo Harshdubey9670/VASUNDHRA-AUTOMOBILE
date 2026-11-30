@@ -1,5 +1,15 @@
 import React from 'react';
-import { X, LayoutDashboard, Activity, Layers, Users } from 'lucide-react';
+import {
+  X,
+  LayoutDashboard,
+  Activity,
+  Layers,
+  Users,
+  Car,
+  FileSpreadsheet,
+  Building2,
+  TrendingUp,
+} from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
 interface MobileNavProps {
@@ -25,6 +35,31 @@ export const MobileNav: React.FC<MobileNavProps> = ({
             id: 'customers',
             label: 'Customers & KYC',
             icon: <Users className="w-5 h-5" />,
+          },
+          {
+            id: 'inventory-dashboard',
+            label: 'Stock Operations',
+            icon: <TrendingUp className="w-5 h-5" />,
+          },
+          {
+            id: 'inventory',
+            label: 'Rickshaw Inventory',
+            icon: <Car className="w-5 h-5" />,
+          },
+          {
+            id: 'purchases',
+            label: 'Purchase Orders',
+            icon: <FileSpreadsheet className="w-5 h-5" />,
+          },
+          {
+            id: 'vehicle-models',
+            label: 'Vehicle Catalogue',
+            icon: <Layers className="w-5 h-5" />,
+          },
+          {
+            id: 'suppliers',
+            label: 'Suppliers & Dist.',
+            icon: <Building2 className="w-5 h-5" />,
           },
         ]
       : []),

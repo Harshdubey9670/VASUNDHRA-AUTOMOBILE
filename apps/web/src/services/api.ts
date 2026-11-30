@@ -6,6 +6,17 @@ import type {
   CustomerSummary,
   CustomerDetail,
   CustomerDocumentSummary,
+  SupplierSummary,
+  SupplierDetail,
+  VehicleModelSummary,
+  VehicleModelDetail,
+  PurchaseEntrySummary,
+  PurchaseEntryDetail,
+  VehicleInventorySummary,
+  VehicleInventoryDetail,
+  InventoryDashboardSummary,
+  InventoryReportsSummary,
+  VehicleDocumentSummary,
 } from '@autodesk/shared-types';
 import type {
   LoginInput,
@@ -22,6 +33,19 @@ import type {
   KycStatusUpdateInput,
   CustomerDocumentStatusUpdateInput,
   CustomerQuery,
+  SupplierCreateInput,
+  SupplierUpdateInput,
+  SupplierStatusUpdateInput,
+  SupplierQuery,
+  VehicleModelCreateInput,
+  VehicleModelUpdateInput,
+  VehicleModelQuery,
+  PurchaseEntryCreateInput,
+  PurchaseReceiveInput,
+  PurchaseQuery,
+  SingleVehicleStockCreateInput,
+  VehicleStockStatusUpdateInput,
+  VehicleInventoryQuery,
 } from '@autodesk/validation';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1';
@@ -367,6 +391,309 @@ export async function deleteCustomerDocumentApi(
   await apiFetch<void>(`/customers/${customerId}/documents/${documentId}`, {
     method: 'DELETE',
   });
+}
+
+// ===========================================================================
+// MODULE 03: SUPPLIERS API
+// ===========================================================================
+
+export async function listSuppliersApi(
+  query: Partial<SupplierQuery> = {},
+): Promise<{ suppliers: SupplierSummary[]; total: number; page: number; totalPages: number }> {
+  const params = new URLSearchParams();
+  if (query.page) params.set('page', String(query.page));
+  if (query.limit) params.set('limit', String(query.limit));
+  if (query.search) params.set('search', query.search);
+  if (query.status) params.set('status', query.status);
+  if (query.supplierType) params.set('supplierType', query.supplierType);
+  if (query.sortBy) params.set('sortBy', query.sortBy);
+  if (query.sortOrder) params.set('sortOrder', query.sortOrder);
+
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const res = await apiFetch<SupplierSummary[]>(`/suppliers${qs}`);
+  const meta = res.meta as { total?: number; page?: number; totalPages?: number } | undefined;
+  return {
+    suppliers: res.data,
+    total: meta?.total ?? res.data.length,
+    page: meta?.page ?? 1,
+    totalPages: meta?.totalPages ?? 1,
+  };
+}
+
+export async function getSupplierByIdApi(id: string): Promise<SupplierDetail> {
+  const res = await apiFetch<SupplierDetail>(`/suppliers/${id}`);
+  return res.data;
+}
+
+export async function createSupplierApi(input: SupplierCreateInput): Promise<SupplierSummary> {
+  const res = await apiFetch<SupplierSummary>('/suppliers', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+  return res.data;
+}
+
+export async function updateSupplierApi(
+  id: string,
+  input: SupplierUpdateInput,
+): Promise<SupplierDetail> {
+  const res = await apiFetch<SupplierDetail>(`/suppliers/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+  return res.data;
+}
+
+export async function updateSupplierStatusApi(
+  id: string,
+  input: SupplierStatusUpdateInput,
+): Promise<SupplierDetail> {
+  const res = await apiFetch<SupplierDetail>(`/suppliers/${id}/status`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+  return res.data;
+}
+
+export async function deleteSupplierApi(id: string): Promise<void> {
+  await apiFetch<void>(`/suppliers/${id}`, {
+    method: 'DELETE',
+  });
+}
+
+// ===========================================================================
+// MODULE 03: VEHICLE CATALOGUE / MODELS API
+// ===========================================================================
+
+export async function listVehicleModelsApi(
+  query: Partial<VehicleModelQuery> = {},
+): Promise<{ models: VehicleModelSummary[]; total: number; page: number; totalPages: number }> {
+  const params = new URLSearchParams();
+  if (query.page) params.set('page', String(query.page));
+  if (query.limit) params.set('limit', String(query.limit));
+  if (query.search) params.set('search', query.search);
+  if (query.status) params.set('status', query.status);
+  if (query.vehicleType) params.set('vehicleType', query.vehicleType);
+  if (query.fuelType) params.set('fuelType', query.fuelType);
+  if (query.sortBy) params.set('sortBy', query.sortBy);
+  if (query.sortOrder) params.set('sortOrder', query.sortOrder);
+
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const res = await apiFetch<VehicleModelSummary[]>(`/inventory/models${qs}`);
+  const meta = res.meta as { total?: number; page?: number; totalPages?: number } | undefined;
+  return {
+    models: res.data,
+    total: meta?.total ?? res.data.length,
+    page: meta?.page ?? 1,
+    totalPages: meta?.totalPages ?? 1,
+  };
+}
+
+export async function getVehicleModelByIdApi(id: string): Promise<VehicleModelDetail> {
+  const res = await apiFetch<VehicleModelDetail>(`/inventory/models/${id}`);
+  return res.data;
+}
+
+export async function createVehicleModelApi(
+  input: VehicleModelCreateInput,
+): Promise<VehicleModelDetail> {
+  const res = await apiFetch<VehicleModelDetail>('/inventory/models', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+  return res.data;
+}
+
+export async function updateVehicleModelApi(
+  id: string,
+  input: VehicleModelUpdateInput,
+): Promise<VehicleModelDetail> {
+  const res = await apiFetch<VehicleModelDetail>(`/inventory/models/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+  return res.data;
+}
+
+export async function updateVehicleModelStatusApi(
+  id: string,
+  status: 'ACTIVE' | 'INACTIVE',
+): Promise<VehicleModelDetail> {
+  const res = await apiFetch<VehicleModelDetail>(`/inventory/models/${id}/status`, {
+    method: 'PATCH',
+    body: JSON.stringify({ status }),
+  });
+  return res.data;
+}
+
+export async function deleteVehicleModelApi(id: string): Promise<void> {
+  await apiFetch<void>(`/inventory/models/${id}`, {
+    method: 'DELETE',
+  });
+}
+
+// ===========================================================================
+// MODULE 03: PURCHASES & STOCK RECEIVING API
+// ===========================================================================
+
+export async function listPurchasesApi(
+  query: Partial<PurchaseQuery> = {},
+): Promise<{ purchases: PurchaseEntrySummary[]; total: number; page: number; totalPages: number }> {
+  const params = new URLSearchParams();
+  if (query.page) params.set('page', String(query.page));
+  if (query.limit) params.set('limit', String(query.limit));
+  if (query.search) params.set('search', query.search);
+  if (query.status) params.set('status', query.status);
+  if (query.supplierId) params.set('supplierId', query.supplierId);
+
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const res = await apiFetch<PurchaseEntrySummary[]>(`/inventory/purchases${qs}`);
+  const meta = res.meta as { total?: number; page?: number; totalPages?: number } | undefined;
+  return {
+    purchases: res.data,
+    total: meta?.total ?? res.data.length,
+    page: meta?.page ?? 1,
+    totalPages: meta?.totalPages ?? 1,
+  };
+}
+
+export async function getPurchaseByIdApi(id: string): Promise<PurchaseEntryDetail> {
+  const res = await apiFetch<PurchaseEntryDetail>(`/inventory/purchases/${id}`);
+  return res.data;
+}
+
+export async function createPurchaseEntryApi(
+  input: PurchaseEntryCreateInput,
+): Promise<PurchaseEntryDetail> {
+  const res = await apiFetch<PurchaseEntryDetail>('/inventory/purchases', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+  return res.data;
+}
+
+export async function receiveStockApi(
+  purchaseId: string,
+  input: PurchaseReceiveInput,
+): Promise<{ purchase: PurchaseEntryDetail; receivedVehicles: VehicleInventorySummary[] }> {
+  const res = await apiFetch<{
+    purchase: PurchaseEntryDetail;
+    receivedVehicles: VehicleInventorySummary[];
+  }>(`/inventory/purchases/${purchaseId}/receive`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+  return res.data;
+}
+
+// ===========================================================================
+// MODULE 03: INDIVIDUAL VEHICLE INVENTORY API
+// ===========================================================================
+
+export async function listInventoryVehiclesApi(
+  query: Partial<VehicleInventoryQuery> = {},
+): Promise<{
+  vehicles: VehicleInventorySummary[];
+  total: number;
+  page: number;
+  totalPages: number;
+}> {
+  const params = new URLSearchParams();
+  if (query.page) params.set('page', String(query.page));
+  if (query.limit) params.set('limit', String(query.limit));
+  if (query.search) params.set('search', query.search);
+  if (query.status) params.set('status', query.status);
+  if (query.vehicleType) params.set('vehicleType', query.vehicleType);
+  if (query.vehicleModelId) params.set('vehicleModelId', query.vehicleModelId);
+  if (query.supplierId) params.set('supplierId', query.supplierId);
+  if (query.stockLocation) params.set('stockLocation', query.stockLocation);
+  if (query.sortBy) params.set('sortBy', query.sortBy);
+  if (query.sortOrder) params.set('sortOrder', query.sortOrder);
+
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const res = await apiFetch<VehicleInventorySummary[]>(`/inventory/vehicles${qs}`);
+  const meta = res.meta as { total?: number; page?: number; totalPages?: number } | undefined;
+  return {
+    vehicles: res.data,
+    total: meta?.total ?? res.data.length,
+    page: meta?.page ?? 1,
+    totalPages: meta?.totalPages ?? 1,
+  };
+}
+
+export async function getVehicleInventoryByIdApi(id: string): Promise<VehicleInventoryDetail> {
+  const res = await apiFetch<VehicleInventoryDetail>(`/inventory/vehicles/${id}`);
+  return res.data;
+}
+
+export async function createSingleVehicleStockApi(
+  input: SingleVehicleStockCreateInput,
+): Promise<VehicleInventoryDetail> {
+  const res = await apiFetch<VehicleInventoryDetail>('/inventory/vehicles/direct', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+  return res.data;
+}
+
+export async function updateVehicleStatusApi(
+  id: string,
+  input: VehicleStockStatusUpdateInput,
+): Promise<VehicleInventoryDetail> {
+  const res = await apiFetch<VehicleInventoryDetail>(`/inventory/vehicles/${id}/status`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+  return res.data;
+}
+
+export async function uploadVehicleDocumentApi(
+  vehicleId: string,
+  file: File,
+  documentType: string,
+): Promise<VehicleDocumentSummary> {
+  const formData = new FormData();
+  formData.append('file', file);
+  formData.append('documentType', documentType);
+
+  const res = await apiFetch<VehicleDocumentSummary>(`/inventory/vehicles/${vehicleId}/documents`, {
+    method: 'POST',
+    body: formData,
+  });
+  return res.data;
+}
+
+export async function downloadVehicleDocumentApi(
+  vehicleId: string,
+  documentId: string,
+): Promise<{ downloadUrl: string; document: VehicleDocumentSummary }> {
+  const res = await apiFetch<{ downloadUrl: string; document: VehicleDocumentSummary }>(
+    `/inventory/vehicles/${vehicleId}/documents/${documentId}/download`,
+  );
+  return res.data;
+}
+
+export async function deleteVehicleDocumentApi(
+  vehicleId: string,
+  documentId: string,
+): Promise<void> {
+  await apiFetch<void>(`/inventory/vehicles/${vehicleId}/documents/${documentId}`, {
+    method: 'DELETE',
+  });
+}
+
+// ===========================================================================
+// MODULE 03: DASHBOARD & REPORTS API
+// ===========================================================================
+
+export async function getInventoryDashboardSummaryApi(): Promise<InventoryDashboardSummary> {
+  const res = await apiFetch<InventoryDashboardSummary>('/inventory/dashboard/summary');
+  return res.data;
+}
+
+export async function getInventoryReportsApi(): Promise<InventoryReportsSummary> {
+  const res = await apiFetch<InventoryReportsSummary>('/inventory/reports');
+  return res.data;
 }
 
 export { API_BASE_URL };

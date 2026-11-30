@@ -86,6 +86,14 @@ autodesk/
 | `audit:read`                        |      ✅       |    ❌    |    ❌    |
 | `inventory:read`                    |      ✅       |    ✅    |    ✅    |
 | `inventory:write`                   |      ✅       |    ✅    |    ❌    |
+| `suppliers:read`                    |      ✅       |    ✅    |    ✅    |
+| `suppliers:write`                   |      ✅       |    ✅    |    ❌    |
+| `vehicle-models:read`               |      ✅       |    ✅    |    ✅    |
+| `vehicle-models:write`              |      ✅       |    ✅    |    ❌    |
+| `purchases:read`                    |      ✅       |    ✅    |    ✅    |
+| `purchases:write`                   |      ✅       |    ✅    |    ❌    |
+| `vehicle-documents:read`            |      ✅       |    ✅    |    ✅    |
+| `vehicle-documents:write`           |      ✅       |    ✅    |    ❌    |
 | `customers:read`                    |      ✅       |    ✅    |    ✅    |
 | `customers:write`                   |      ✅       |    ✅    |    ✅    |
 | `customers:archive`                 |      ✅       |    ❌    |    ❌    |
@@ -144,6 +152,40 @@ autodesk/
 | `PATCH`  | `/:customerId/documents/:documentId/status`   | ADMIN / MANAGER (CSRF) | Verify, approve, or reject document (requires reason on rejection)              |
 | `DELETE` | `/:customerId/documents/:documentId`          | ADMIN (CSRF)           | Delete identity document from storage and database                              |
 
+### Supplier Management (`/api/v1/suppliers`)
+
+| Method   | Endpoint      | Access                 | Description                                                                |
+| -------- | ------------- | ---------------------- | -------------------------------------------------------------------------- |
+| `GET`    | `/`           | All Staff              | List suppliers with text search, type filter, status filter and pagination |
+| `POST`   | `/`           | ADMIN / MANAGER (CSRF) | Create supplier with code generation and duplicate phone/GSTIN detection   |
+| `GET`    | `/:id`        | All Staff              | Get supplier details with live purchase & active stock aggregations        |
+| `PATCH`  | `/:id`        | ADMIN / MANAGER (CSRF) | Update supplier contact, address, or GSTIN details                         |
+| `PATCH`  | `/:id/status` | ADMIN / MANAGER (CSRF) | Update supplier status with deactivation guard                             |
+| `DELETE` | `/:id`        | ADMIN (CSRF)           | Delete supplier (blocked if purchases or inventory are attached)           |
+
+### Inventory & Vehicle Management (`/api/v1/inventory`)
+
+| Method   | Endpoint                                    | Access                 | Description                                                                   |
+| -------- | ------------------------------------------- | ---------------------- | ----------------------------------------------------------------------------- |
+| `GET`    | `/dashboard`                                | All Staff              | Real-time inventory metrics, valuation, and aging buckets (MongoDB aggregate) |
+| `GET`    | `/reports`                                  | All Staff              | Real-time inventory reports breakdown by make/model and supplier deliveries   |
+| `GET`    | `/models`                                   | All Staff              | List master vehicle models with brand, type, and fuel filters                 |
+| `POST`   | `/models`                                   | ADMIN / MANAGER (CSRF) | Add master vehicle catalogue model                                            |
+| `GET`    | `/models/:id`                               | All Staff              | Get vehicle model specifications and linked stock count                       |
+| `PATCH`  | `/models/:id`                               | ADMIN / MANAGER (CSRF) | Update vehicle model specifications                                           |
+| `DELETE` | `/models/:id`                               | ADMIN (CSRF)           | Delete vehicle model (blocked if linked inventory units exist)                |
+| `GET`    | `/purchases`                                | All Staff              | List purchase orders with status filters and search                           |
+| `POST`   | `/purchases`                                | ADMIN / MANAGER (CSRF) | Create purchase order with duplicate invoice detection                        |
+| `GET`    | `/purchases/:id`                            | All Staff              | Get purchase order details and received stock lines                           |
+| `POST`   | `/purchases/:id/receive`                    | ADMIN / MANAGER (CSRF) | Receive units into stock with chassis, engine/motor numbers                   |
+| `GET`    | `/stock`                                    | All Staff              | Search physical yard/showroom inventory by chassis, engine, motor, or status  |
+| `POST`   | `/stock`                                    | ADMIN / MANAGER (CSRF) | Direct vehicle stock intake without purchase order                            |
+| `GET`    | `/stock/:id`                                | All Staff              | Get individual vehicle unit profile, movement history, and documents          |
+| `PATCH`  | `/stock/:id/status`                         | ADMIN / MANAGER (CSRF) | Transition vehicle stock status (`IN_STOCK`, `RESERVED`, `DAMAGED`, etc.)     |
+| `POST`   | `/stock/:id/documents`                      | ADMIN / MANAGER (CSRF) | Upload vehicle documents (RC, Insurance, PUC, Photo) to encrypted S3          |
+| `GET`    | `/stock/:id/documents/:documentId/download` | All Staff              | Generate short-lived presigned download URL for vehicle document              |
+| `DELETE` | `/stock/:id/documents/:documentId`          | ADMIN (CSRF)           | Delete vehicle document from storage and database                             |
+
 ---
 
 ## First Owner Initialization
@@ -192,7 +234,7 @@ npm run build
 # 4. Initialize Dealership Owner
 npm run bootstrap:owner
 
-# 5. Run Automated Verification Tests (75 tests across 10 suites)
+# 5. Run Automated Verification Tests (101 tests across 13 suites)
 npm test
 
 # 6. Start Development Servers (API: port 5000, Web: port 5173)
@@ -206,7 +248,7 @@ npm run dev
 - [x] **Phase 0: Project Audit & Foundation Layer** (Complete & Verified)
 - [x] **Module 01: Authentication, Dealership Staff & RBAC** (Complete & Verified)
 - [x] **Module 02: Customer Records & KYC Verification (Aadhaar / PAN)** (Complete & Verified)
-- [ ] **Module 03: Auto & E-Rickshaw Inventory Management**
+- [x] **Module 03: Auto & E-Rickshaw Inventory Management** (Complete & Verified)
 - [ ] **Module 04: Sales Invoicing & Tax Calculation**
 - [ ] **Module 05: Financing, Down Payments & Installments (EMI)**
 - [ ] **Module 06: Encrypted Document Vault & Audit Logs**

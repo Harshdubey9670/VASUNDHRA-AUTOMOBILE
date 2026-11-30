@@ -16,11 +16,24 @@ import { AccessDeniedPage } from './pages/auth/AccessDeniedPage';
 import { SessionExpiredModal } from './pages/auth/SessionExpiredModal';
 import { CustomerListPage } from './pages/customer/CustomerListPage';
 import { CustomerDetailPage } from './pages/customer/CustomerDetailPage';
+import { SupplierListPage } from './pages/inventory/SupplierListPage';
+import { SupplierDetailPage } from './pages/inventory/SupplierDetailPage';
+import { VehicleModelListPage } from './pages/inventory/VehicleModelListPage';
+import { VehicleModelDetailPage } from './pages/inventory/VehicleModelDetailPage';
+import { PurchaseListPage } from './pages/inventory/PurchaseListPage';
+import { PurchaseDetailPage } from './pages/inventory/PurchaseDetailPage';
+import { InventoryListPage } from './pages/inventory/InventoryListPage';
+import { InventoryDetailPage } from './pages/inventory/InventoryDetailPage';
+import { InventoryDashboardPage } from './pages/inventory/InventoryDashboardPage';
 
 const AppContent: React.FC = () => {
   const [activeTab, setActiveTab] = useState<string>('foundation');
   const [resetToken, setResetToken] = useState<string>('');
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>('');
+  const [selectedSupplierId, setSelectedSupplierId] = useState<string>('');
+  const [selectedModelId, setSelectedModelId] = useState<string>('');
+  const [selectedPurchaseId, setSelectedPurchaseId] = useState<string>('');
+  const [selectedVehicleId, setSelectedVehicleId] = useState<string>('');
   const { user, isSessionExpired, closeSessionExpiredModal } = useAuth();
 
   const handleNavigate = (view: string, data?: unknown) => {
@@ -29,6 +42,18 @@ const AppContent: React.FC = () => {
     }
     if (view === 'customer-detail' && typeof data === 'string') {
       setSelectedCustomerId(data);
+    }
+    if (view === 'supplier-detail' && typeof data === 'string') {
+      setSelectedSupplierId(data);
+    }
+    if (view === 'model-detail' && typeof data === 'string') {
+      setSelectedModelId(data);
+    }
+    if (view === 'purchase-detail' && typeof data === 'string') {
+      setSelectedPurchaseId(data);
+    }
+    if (view === 'vehicle-detail' && typeof data === 'string') {
+      setSelectedVehicleId(data);
     }
     setActiveTab(view);
   };
@@ -69,6 +94,75 @@ const AppContent: React.FC = () => {
         <CustomerDetailPage
           customerId={selectedCustomerId}
           onBack={() => setActiveTab('customers')}
+        />
+      )}
+
+      {/* Module 03 Inventory & Supplier Management Pages */}
+      {activeTab === 'inventory-dashboard' && (
+        <InventoryDashboardPage onNavigateTab={handleNavigate} />
+      )}
+
+      {activeTab === 'suppliers' && (
+        <SupplierListPage
+          onSelectSupplier={(id) => {
+            setSelectedSupplierId(id);
+            setActiveTab('supplier-detail');
+          }}
+        />
+      )}
+      {activeTab === 'supplier-detail' && (
+        <SupplierDetailPage
+          supplierId={selectedSupplierId}
+          onBack={() => setActiveTab('suppliers')}
+        />
+      )}
+
+      {activeTab === 'vehicle-models' && (
+        <VehicleModelListPage
+          onSelectModel={(id) => {
+            setSelectedModelId(id);
+            setActiveTab('model-detail');
+          }}
+        />
+      )}
+      {activeTab === 'model-detail' && (
+        <VehicleModelDetailPage
+          modelId={selectedModelId}
+          onBack={() => setActiveTab('vehicle-models')}
+        />
+      )}
+
+      {activeTab === 'purchases' && (
+        <PurchaseListPage
+          onSelectPurchase={(id) => {
+            setSelectedPurchaseId(id);
+            setActiveTab('purchase-detail');
+          }}
+        />
+      )}
+      {activeTab === 'purchase-detail' && (
+        <PurchaseDetailPage
+          purchaseId={selectedPurchaseId}
+          onBack={() => setActiveTab('purchases')}
+          onSelectVehicle={(vehId) => {
+            setSelectedVehicleId(vehId);
+            setActiveTab('vehicle-detail');
+          }}
+        />
+      )}
+
+      {activeTab === 'inventory' && (
+        <InventoryListPage
+          onSelectVehicle={(id) => {
+            setSelectedVehicleId(id);
+            setActiveTab('vehicle-detail');
+          }}
+        />
+      )}
+      {activeTab === 'vehicle-detail' && (
+        <InventoryDetailPage
+          vehicleId={selectedVehicleId}
+          onBack={() => setActiveTab('inventory')}
         />
       )}
 

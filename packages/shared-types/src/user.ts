@@ -39,8 +39,23 @@ export type Permission =
   | 'users:manage'
   | 'sessions:manage'
   | 'audit:read'
+  | 'suppliers:read'
+  | 'suppliers:create'
+  | 'suppliers:update'
+  | 'suppliers:deactivate'
+  | 'vehicle-models:read'
+  | 'vehicle-models:create'
+  | 'vehicle-models:update'
+  | 'vehicle-models:deactivate'
+  | 'purchases:read'
+  | 'purchases:create'
+  | 'purchases:receive'
   | 'inventory:read'
   | 'inventory:write'
+  | 'inventory:status:update'
+  | 'vehicle-documents:read'
+  | 'vehicle-documents:upload'
+  | 'vehicle-documents:delete'
   | 'customers:read'
   | 'customers:write'
   | 'customers:archive'
@@ -59,8 +74,23 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'users:manage',
     'sessions:manage',
     'audit:read',
+    'suppliers:read',
+    'suppliers:create',
+    'suppliers:update',
+    'suppliers:deactivate',
+    'vehicle-models:read',
+    'vehicle-models:create',
+    'vehicle-models:update',
+    'vehicle-models:deactivate',
+    'purchases:read',
+    'purchases:create',
+    'purchases:receive',
     'inventory:read',
     'inventory:write',
+    'inventory:status:update',
+    'vehicle-documents:read',
+    'vehicle-documents:upload',
+    'vehicle-documents:delete',
     'customers:read',
     'customers:write',
     'customers:archive',
@@ -73,8 +103,20 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'documents:delete',
   ],
   MANAGER: [
+    'suppliers:read',
+    'suppliers:create',
+    'suppliers:update',
+    'vehicle-models:read',
+    'vehicle-models:create',
+    'vehicle-models:update',
+    'purchases:read',
+    'purchases:create',
+    'purchases:receive',
     'inventory:read',
     'inventory:write',
+    'inventory:status:update',
+    'vehicle-documents:read',
+    'vehicle-documents:upload',
     'customers:read',
     'customers:write',
     'customers:kyc:review',
@@ -85,7 +127,11 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'documents:review',
   ],
   STAFF: [
+    'suppliers:read',
+    'vehicle-models:read',
     'inventory:read',
+    'purchases:read',
+    'vehicle-documents:read',
     'customers:read',
     'customers:write',
     'sales:read',
