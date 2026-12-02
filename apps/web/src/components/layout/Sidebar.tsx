@@ -15,6 +15,8 @@ import {
   TrendingUp,
   FileSpreadsheet,
   Building2,
+  IndianRupee,
+  AlertTriangle,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { Badge } from '../ui/Badge';
@@ -120,17 +122,32 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab }) => {
             icon: <Receipt className="w-4 h-4" />,
             badge: 'Module 04',
           },
+          {
+            id: 'finance-dashboard',
+            label: 'Finance & EMI',
+            icon: <IndianRupee className="w-4 h-4" />,
+            badge: 'Module 05',
+          },
+          {
+            id: 'financing',
+            label: 'Financing Plans',
+            icon: <FileCheck2 className="w-4 h-4" />,
+          },
+          {
+            id: 'payments',
+            label: 'Payment Receipts',
+            icon: <Receipt className="w-4 h-4" />,
+          },
+          {
+            id: 'overdue-installments',
+            label: 'Overdue EMIs',
+            icon: <AlertTriangle className="w-4 h-4" />,
+          },
         ]
       : []),
   ];
 
   const futureModules = [
-    {
-      id: 'installments',
-      label: 'EMI & Payments',
-      icon: <FileCheck2 className="w-4 h-4" />,
-      tag: 'Module 05',
-    },
     {
       id: 'documents',
       label: 'Encrypted S3 Vault',

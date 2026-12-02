@@ -30,6 +30,12 @@ import { CreateSalePage } from './pages/sales/CreateSalePage';
 import { SaleDetailPage } from './pages/sales/SaleDetailPage';
 import { SalesDashboardPage } from './pages/sales/SalesDashboardPage';
 import { TaxRuleManagementPage } from './pages/sales/TaxRuleManagementPage';
+import { FinanceDashboardPage } from './pages/finance/FinanceDashboardPage';
+import { FinancingListPage } from './pages/finance/FinancingListPage';
+import { FinancingDetailPage } from './pages/finance/FinancingDetailPage';
+import { PaymentHistoryPage } from './pages/finance/PaymentHistoryPage';
+import { OverdueInstallmentsPage } from './pages/finance/OverdueInstallmentsPage';
+import { FinancialReportsPage } from './pages/finance/FinancialReportsPage';
 
 const AppContent: React.FC = () => {
   const [activeTab, setActiveTab] = useState<string>('foundation');
@@ -40,6 +46,7 @@ const AppContent: React.FC = () => {
   const [selectedPurchaseId, setSelectedPurchaseId] = useState<string>('');
   const [selectedVehicleId, setSelectedVehicleId] = useState<string>('');
   const [selectedSaleId, setSelectedSaleId] = useState<string>('');
+  const [selectedPlanId, setSelectedPlanId] = useState<string>('');
   const { user, isSessionExpired, closeSessionExpiredModal } = useAuth();
 
   const handleNavigate = (view: string, data?: unknown) => {
@@ -63,6 +70,9 @@ const AppContent: React.FC = () => {
     }
     if (view === 'sale-detail' && typeof data === 'string') {
       setSelectedSaleId(data);
+    }
+    if (view === 'financing-detail' && typeof data === 'string') {
+      setSelectedPlanId(data);
     }
     setActiveTab(view);
   };
@@ -196,7 +206,14 @@ const AppContent: React.FC = () => {
         />
       )}
       {activeTab === 'sale-detail' && (
-        <SaleDetailPage saleId={selectedSaleId} onBack={() => setActiveTab('sales')} />
+        <SaleDetailPage
+          saleId={selectedSaleId}
+          onBack={() => setActiveTab('sales')}
+          onSelectPlan={(planId) => {
+            setSelectedPlanId(planId);
+            setActiveTab('financing-detail');
+          }}
+        />
       )}
       {activeTab === 'sales-dashboard' && (
         <SalesDashboardPage
@@ -207,6 +224,36 @@ const AppContent: React.FC = () => {
       )}
       {activeTab === 'tax-rules' && (
         <TaxRuleManagementPage onBack={() => setActiveTab('sales-dashboard')} />
+      )}
+
+      {/* Module 05 Financing, EMI & Payment Receipts Pages */}
+      {activeTab === 'finance-dashboard' && <FinanceDashboardPage onNavigateTab={handleNavigate} />}
+      {activeTab === 'financing' && (
+        <FinancingListPage
+          onSelectPlan={(planId) => {
+            setSelectedPlanId(planId);
+            setActiveTab('financing-detail');
+          }}
+          onBack={() => setActiveTab('finance-dashboard')}
+        />
+      )}
+      {activeTab === 'financing-detail' && (
+        <FinancingDetailPage planId={selectedPlanId} onBack={() => setActiveTab('financing')} />
+      )}
+      {activeTab === 'payments' && (
+        <PaymentHistoryPage onBack={() => setActiveTab('finance-dashboard')} />
+      )}
+      {activeTab === 'overdue-installments' && (
+        <OverdueInstallmentsPage
+          onBack={() => setActiveTab('finance-dashboard')}
+          onSelectPlan={(planId) => {
+            setSelectedPlanId(planId);
+            setActiveTab('financing-detail');
+          }}
+        />
+      )}
+      {activeTab === 'finance-reports' && (
+        <FinancialReportsPage onBack={() => setActiveTab('finance-dashboard')} />
       )}
 
       {/* Module 01 Auth & User Management Pages */}

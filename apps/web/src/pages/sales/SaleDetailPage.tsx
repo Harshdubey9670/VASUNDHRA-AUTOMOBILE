@@ -3,12 +3,19 @@ import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { LoadingSpinner } from '../../components/ui/LoadingSpinner';
-import { getSaleByIdApi, downloadInvoicePdfApi } from '../../services/api';
+import { getSaleByIdApi, downloadInvoicePdfApi, listFinancingPlansApi } from '../../services/api';
 import { ReserveVehicleModal } from './ReserveVehicleModal';
 import { ConfirmSaleModal } from './ConfirmSaleModal';
 import { CancelSaleModal } from './CancelSaleModal';
+import { CreateFinancingPlanModal } from '../finance/CreateFinancingPlanModal';
+import { CollectPaymentModal } from '../finance/CollectPaymentModal';
 import { useAuth } from '../../context/AuthContext';
-import type { SaleDetail, SaleStatus, PaymentStatus } from '@autodesk/shared-types';
+import type {
+  SaleDetail,
+  SaleStatus,
+  PaymentStatus,
+  InstallmentPlanSummary,
+} from '@autodesk/shared-types';
 import {
   ArrowLeft,
   FileText,
@@ -21,16 +28,20 @@ import {
   XCircle,
   Ban,
   CreditCard,
+  IndianRupee,
+  ExternalLink,
 } from 'lucide-react';
 
 interface SaleDetailPageProps {
   saleId: string;
   onBack: () => void;
+  onSelectPlan?: (planId: string) => void;
 }
 
-export const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ saleId, onBack }) => {
+export const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ saleId, onBack, onSelectPlan }) => {
   const { user } = useAuth();
   const [sale, setSale] = useState<SaleDetail | null>(null);
+  const [linkedPlan, setLinkedPlan] = useState<InstallmentPlanSummary | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -38,6 +49,8 @@ export const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ saleId, onBack }
   const [isReserveModalOpen, setIsReserveModalOpen] = useState(false);
   const [isConfirmModalOpen, setIsConfirmModalOpen] = useState(false);
   const [isCancelModalOpen, setIsCancelModalOpen] = useState(false);
+  const [isCreatePlanModalOpen, setIsCreatePlanModalOpen] = useState(false);
+  const [isCollectPaymentOpen, setIsCollectPaymentOpen] = useState(false);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
 
   const fetchSale = async () => {
@@ -45,8 +58,16 @@ export const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ saleId, onBack }
     setIsLoading(true);
     setError(null);
     try {
-      const data = await getSaleByIdApi(saleId);
+      const [data, plansRes] = await Promise.all([
+        getSaleByIdApi(saleId),
+        listFinancingPlansApi({ saleId, limit: 5 }).catch(() => ({ plans: [] })),
+      ]);
       setSale(data);
+      const activeOrLatest =
+        plansRes.plans.find((p) => p.planStatus !== 'CANCELLED' && p.planStatus !== 'DEFAULTED') ||
+        plansRes.plans[0] ||
+        null;
+      setLinkedPlan(activeOrLatest);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to load sale profile');
     } finally {
@@ -530,6 +551,60 @@ export const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ saleId, onBack }
               )}
             </div>
           )}
+
+          {/* Module 05 Live Financing & Payment Actions */}
+          {sale.saleStatus === 'CONFIRMED' && (
+            <div className="pt-3 border-t dark:border-slate-700 flex flex-wrap items-center justify-between gap-3">
+              {linkedPlan ? (
+                <div className="flex flex-wrap items-center gap-3">
+                  <Badge
+                    variant={
+                      linkedPlan.planStatus === 'COMPLETED'
+                        ? 'success'
+                        : linkedPlan.planStatus === 'OVERDUE'
+                          ? 'error'
+                          : 'info'
+                    }
+                  >
+                    EMI Plan {linkedPlan.planCode} ({linkedPlan.planStatus})
+                  </Badge>
+                  <span className="text-xs text-slate-600 dark:text-slate-300">
+                    Outstanding:{' '}
+                    <strong>₹{linkedPlan.outstandingAmount.toLocaleString('en-IN')}</strong>
+                  </span>
+                  {onSelectPlan && (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => onSelectPlan(linkedPlan.id)}
+                    >
+                      <ExternalLink className="w-3.5 h-3.5 mr-1" />
+                      Open EMI Schedule
+                    </Button>
+                  )}
+                </div>
+              ) : (
+                <div className="flex items-center gap-2">
+                  {sale.balanceAmount > 0 && isManagerOrAdmin && (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setIsCreatePlanModalOpen(true)}
+                    >
+                      Setup EMI / Financing Plan
+                    </Button>
+                  )}
+                </div>
+              )}
+
+              {sale.balanceAmount > 0 && (
+                <Button variant="primary" size="sm" onClick={() => setIsCollectPaymentOpen(true)}>
+                  <IndianRupee className="w-4 h-4 mr-1" />
+                  Collect Payment
+                </Button>
+              )}
+            </div>
+          )}
         </div>
       </Card>
 
@@ -559,6 +634,34 @@ export const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ saleId, onBack }
         saleCode={sale.saleCode}
         saleStatus={sale.saleStatus}
         onSuccess={fetchSale}
+      />
+
+      <CreateFinancingPlanModal
+        isOpen={isCreatePlanModalOpen}
+        onClose={() => setIsCreatePlanModalOpen(false)}
+        onSuccess={(planId) => {
+          fetchSale();
+          if (onSelectPlan) onSelectPlan(planId);
+        }}
+        initialSaleId={sale.id}
+        initialSaleAmount={sale.grandTotal}
+        initialDownPayment={sale.amountPaidAtSale}
+      />
+
+      <CollectPaymentModal
+        isOpen={isCollectPaymentOpen}
+        onClose={() => setIsCollectPaymentOpen(false)}
+        onSuccess={() => fetchSale()}
+        saleId={sale.id}
+        customerId={sale.customerId}
+        installmentPlanId={linkedPlan?.id}
+        defaultPurpose={linkedPlan ? 'INSTALLMENT' : 'FULL_SETTLEMENT'}
+        suggestedAmount={
+          linkedPlan && linkedPlan.installmentCount > 0
+            ? Math.round(linkedPlan.totalPayableAmount / linkedPlan.installmentCount)
+            : sale.balanceAmount
+        }
+        maxAmount={linkedPlan ? linkedPlan.outstandingAmount : sale.balanceAmount}
       />
     </div>
   );

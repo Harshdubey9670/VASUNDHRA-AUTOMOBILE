@@ -23,6 +23,14 @@ import type {
   TaxRuleDetail,
   TaxCalculationResult,
   SalesDashboardSummary,
+  InstallmentPlanSummary,
+  InstallmentPlanDetail,
+  InstallmentSummary,
+  PaymentSummary,
+  PaymentDetail,
+  FinancialDashboardSummary,
+  DailyCollectionReportItem,
+  OverdueInstallmentReportItem,
 } from '@autodesk/shared-types';
 import type {
   LoginInput,
@@ -61,6 +69,14 @@ import type {
   TaxRuleCreateInput,
   TaxRuleUpdateInput,
   TaxCalculationQueryInput,
+  FinancingPlanCreateInput,
+  FinancingPlanRestructureInput,
+  PaymentCreateInput,
+  PaymentReverseInput,
+  InstallmentWaiveInput,
+  FinancingPlanQueryInput,
+  InstallmentQueryInput,
+  PaymentQueryInput,
 } from '@autodesk/validation';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1';
@@ -857,6 +873,221 @@ export async function downloadInvoicePdfApi(
   const link = document.createElement('a');
   link.href = downloadUrl;
   link.download = `${invoiceNumberOrCode}.pdf`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.URL.revokeObjectURL(downloadUrl);
+}
+
+// ==========================================
+// Module 05: Financing & Installments API
+// ==========================================
+
+export async function getFinanceDashboardApi(): Promise<FinancialDashboardSummary> {
+  const res = await apiFetch<FinancialDashboardSummary>('/finance/dashboard');
+  return res.data;
+}
+
+export async function getDailyCollectionsReportApi(
+  fromDate?: string,
+  toDate?: string,
+): Promise<DailyCollectionReportItem[]> {
+  const params = new URLSearchParams();
+  if (fromDate) params.append('fromDate', fromDate);
+  if (toDate) params.append('toDate', toDate);
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const res = await apiFetch<DailyCollectionReportItem[]>(`/finance/daily-collections${qs}`);
+  return res.data;
+}
+
+export async function getOverdueReportApi(): Promise<OverdueInstallmentReportItem[]> {
+  const res = await apiFetch<OverdueInstallmentReportItem[]>('/finance/overdue-report');
+  return res.data;
+}
+
+export async function triggerOverdueCheckApi(): Promise<{
+  overdueInstallmentsCount: number;
+  overduePlansCount: number;
+}> {
+  const res = await apiFetch<{
+    overdueInstallmentsCount: number;
+    overduePlansCount: number;
+  }>('/finance/scheduler/overdue-check', {
+    method: 'POST',
+  });
+  return res.data;
+}
+
+export async function listFinancingPlansApi(query: Partial<FinancingPlanQueryInput> = {}): Promise<{
+  plans: InstallmentPlanSummary[];
+  meta?: { total: number; page: number; limit: number; totalPages: number };
+}> {
+  const params = new URLSearchParams();
+  if (query.search) params.append('search', query.search);
+  if (query.customerId) params.append('customerId', query.customerId);
+  if (query.saleId) params.append('saleId', query.saleId);
+  if (query.planStatus) params.append('planStatus', query.planStatus);
+  if (query.installmentFrequency) params.append('installmentFrequency', query.installmentFrequency);
+  if (query.page) params.append('page', String(query.page));
+  if (query.limit) params.append('limit', String(query.limit));
+  if (query.sortBy) params.append('sortBy', query.sortBy);
+  if (query.sortOrder) params.append('sortOrder', query.sortOrder);
+
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const res = await apiFetch<InstallmentPlanSummary[]>(`/financing${qs}`);
+  return {
+    plans: res.data,
+    meta: res.meta as
+      { total: number; page: number; limit: number; totalPages: number } | undefined,
+  };
+}
+
+export async function createFinancingPlanApi(
+  input: FinancingPlanCreateInput,
+): Promise<InstallmentPlanDetail> {
+  const res = await apiFetch<InstallmentPlanDetail>('/financing', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+  return res.data;
+}
+
+export async function getFinancingPlanByIdApi(id: string): Promise<InstallmentPlanDetail> {
+  const res = await apiFetch<InstallmentPlanDetail>(`/financing/${id}`);
+  return res.data;
+}
+
+export async function activateFinancingPlanApi(id: string): Promise<InstallmentPlanDetail> {
+  const res = await apiFetch<InstallmentPlanDetail>(`/financing/${id}/activate`, {
+    method: 'PATCH',
+  });
+  return res.data;
+}
+
+export async function getPlanInstallmentsApi(id: string): Promise<InstallmentSummary[]> {
+  const res = await apiFetch<InstallmentSummary[]>(`/financing/${id}/installments`);
+  return res.data;
+}
+
+export async function restructureFinancingPlanApi(
+  id: string,
+  input: FinancingPlanRestructureInput,
+): Promise<InstallmentPlanDetail> {
+  const res = await apiFetch<InstallmentPlanDetail>(`/financing/${id}/restructure`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+  return res.data;
+}
+
+export async function listInstallmentsApi(query: Partial<InstallmentQueryInput> = {}): Promise<{
+  installments: InstallmentSummary[];
+  meta?: { total: number; page: number; limit: number; totalPages: number };
+}> {
+  const params = new URLSearchParams();
+  if (query.installmentPlanId) params.append('installmentPlanId', query.installmentPlanId);
+  if (query.saleId) params.append('saleId', query.saleId);
+  if (query.customerId) params.append('customerId', query.customerId);
+  if (query.installmentStatus) params.append('installmentStatus', query.installmentStatus);
+  if (query.overdueOnly !== undefined) params.append('overdueOnly', String(query.overdueOnly));
+  if (query.fromDate) params.append('fromDate', query.fromDate);
+  if (query.toDate) params.append('toDate', query.toDate);
+  if (query.page) params.append('page', String(query.page));
+  if (query.limit) params.append('limit', String(query.limit));
+
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const res = await apiFetch<InstallmentSummary[]>(`/installments${qs}`);
+  return {
+    installments: res.data,
+    meta: res.meta as
+      { total: number; page: number; limit: number; totalPages: number } | undefined,
+  };
+}
+
+export async function waiveInstallmentApi(
+  id: string,
+  input: InstallmentWaiveInput,
+): Promise<InstallmentSummary> {
+  const res = await apiFetch<InstallmentSummary>(`/installments/${id}/waive`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+  return res.data;
+}
+
+export async function recordPaymentApi(input: PaymentCreateInput): Promise<PaymentDetail> {
+  const res = await apiFetch<PaymentDetail>('/payments', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+  return res.data;
+}
+
+export async function listPaymentsApi(query: Partial<PaymentQueryInput> = {}): Promise<{
+  payments: PaymentSummary[];
+  meta?: { total: number; page: number; limit: number; totalPages: number };
+}> {
+  const params = new URLSearchParams();
+  if (query.search) params.append('search', query.search);
+  if (query.customerId) params.append('customerId', query.customerId);
+  if (query.saleId) params.append('saleId', query.saleId);
+  if (query.installmentPlanId) params.append('installmentPlanId', query.installmentPlanId);
+  if (query.paymentMethod) params.append('paymentMethod', query.paymentMethod);
+  if (query.paymentStatus) params.append('paymentStatus', query.paymentStatus);
+  if (query.paymentPurpose) params.append('paymentPurpose', query.paymentPurpose);
+  if (query.fromDate) params.append('fromDate', query.fromDate);
+  if (query.toDate) params.append('toDate', query.toDate);
+  if (query.page) params.append('page', String(query.page));
+  if (query.limit) params.append('limit', String(query.limit));
+  if (query.sortBy) params.append('sortBy', query.sortBy);
+  if (query.sortOrder) params.append('sortOrder', query.sortOrder);
+
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const res = await apiFetch<PaymentSummary[]>(`/payments${qs}`);
+  return {
+    payments: res.data,
+    meta: res.meta as
+      { total: number; page: number; limit: number; totalPages: number } | undefined,
+  };
+}
+
+export async function getPaymentByIdApi(id: string): Promise<PaymentDetail> {
+  const res = await apiFetch<PaymentDetail>(`/payments/${id}`);
+  return res.data;
+}
+
+export async function reversePaymentApi(
+  id: string,
+  input: PaymentReverseInput,
+): Promise<PaymentDetail> {
+  const res = await apiFetch<PaymentDetail>(`/payments/${id}/reverse`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+  return res.data;
+}
+
+export async function downloadPaymentReceiptPdfApi(
+  paymentId: string,
+  receiptNumber: string,
+): Promise<void> {
+  const res = await fetch(`${API_BASE_URL}/payments/${paymentId}/receipt/download`, {
+    method: 'GET',
+    credentials: 'include',
+    headers: {
+      Authorization: `Bearer ${localStorage.getItem('accessToken') || ''}`,
+    },
+  });
+
+  if (!res.ok) {
+    throw new Error(`Failed to download payment receipt PDF (HTTP ${res.status})`);
+  }
+
+  const blob = await res.blob();
+  const downloadUrl = window.URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = downloadUrl;
+  link.download = `${receiptNumber}.pdf`;
   document.body.appendChild(link);
   link.click();
   link.remove();

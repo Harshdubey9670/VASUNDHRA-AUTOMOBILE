@@ -23,6 +23,7 @@ import type {
 import type {
   SaleDetail,
   SaleSummary,
+  SaleStatus,
   SalesDashboardSummary,
   UserRole,
   CustomerBillingSnapshot,

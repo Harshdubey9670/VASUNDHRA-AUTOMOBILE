@@ -5,7 +5,7 @@
 - **Branch**: Sultanpur, Uttar Pradesh, India
 - **Dealership Profile**: Auto-Rickshaw & E-Rickshaw Dealership
 - **Authorized Users**: 2–3 Staff (Owner/Admin, Manager, Staff)
-- **Current Phase**: Module 04 Complete & Verified (Phase 0 Foundation + Module 01 Auth & RBAC + Module 02 Customer Registry & KYC Processing + Module 03 Rickshaw Inventory & Supplier Management + Module 04 Sales Management, Vehicle Assignment & GST Invoicing)
+- **Current Phase**: Module 05 Complete & Verified (Phase 0 Foundation + Module 01 Auth & RBAC + Module 02 Customer Registry & KYC Processing + Module 03 Rickshaw Inventory & Supplier Management + Module 04 Sales Management, Vehicle Assignment & GST Invoicing + Module 05 Financing, Down Payments, EMI/Installments & Payment Receipts)
 
 ---
 
@@ -202,14 +202,47 @@
   - `TaxRuleManagementPage`: Master GST rule manager for Sultanpur branch with active/inactive toggles and rate configurator.
   - Modals: `ReserveVehicleModal`, `ConfirmSaleModal`, `CancelSaleModal`.
 
+### Module 05: Financing, Down Payments, EMI/Installments & Payment Receipts (Completed & Verified)
+
+- **Database Models**:
+  - `InstallmentPlan`: Dealership-managed financing contract linked to confirmed sales (`planCode`: `PLAN-YYYYMMDD-XXXX`). Supports `ZERO_INTEREST`, `FLAT_RATE`, and `REDUCING_BALANCE` methods with `WEEKLY`, `BIWEEKLY`, and `MONTHLY` frequencies, restructuring history, and strict state machine (`DRAFT`, `ACTIVE`, `OVERDUE`, `COMPLETED`, `DEFAULTED`, `CANCELLED`).
+  - `Installment`: Individual scheduled EMI entries (`UPCOMING`, `DUE`, `PARTIALLY_PAID`, `PAID`, `OVERDUE`, `WAIVED`) with principal/interest breakdown, remaining balance tracking, and waiver metadata.
+  - `Payment`: Immutable receipt ledger (`paymentCode`, unique `receiptNumber` `RCPT-YYYYMMDD-XXXX`, sparse unique `idempotencyKey`) capturing `CASH`, `UPI`, `BANK_TRANSFER`, and `CHEQUE` transactions, purpose, reversals, and references.
+  - `PaymentAllocation`: Link table recording FIFO allocation of payments across multiple installments, supporting deterministic reversal rollbacks.
+  - `FinancialAudit`: Append-only audit log for plan creations, activations, restructures, collections, waivers, and reversals.
+- **Financial & Scheduling Engines (`services/api/src/modules/finance`)**:
+  - `InstallmentService`: Exact 2-decimal rounding (`round2`), final-installment rounding absorption, calendar-safe month-end progression (`Jan 31 -> Feb 28`), and atomic plan restructuring.
+  - `PaymentService`: Transactional payment collection (`withTransaction` supporting both MongoDB replica sets and standalone test/dev instances), duplicate idempotency protection, FIFO overdue-first allocation, overpayment prevention, `Sale.amountPaidAtSale` and `balanceAmount` reconciliation, and atomic payment reversal rollback.
+  - `InstallmentSchedulerService`: Idempotent overdue marking job updating past-due installments and plan statuses.
+  - `PaymentReceiptPdfService`: Server-side A4 PDF payment receipt generator (`pdfkit`) with dealership branding, customer/vehicle metadata, installment allocation table, reversal notice banner if reversed, and signature blocks.
+- **Role-Based Access Control (RBAC)**:
+  - `ADMIN`: Full access including payment reversals, installment waivers, and plan restructuring.
+  - `MANAGER`: Plan creation, activation, payment collection, receipt downloads, overdue sync, and reporting.
+  - `STAFF`: Read financing/installments, collect payments, and download official PDF receipts.
+- **Frontend Financing & Receipts Suite (`apps/web`)**:
+  - `FinanceDashboardPage`: Live portfolio KPIs (total financed, collected, outstanding, overdue receivables), mode breakdown, and overdue status sync trigger.
+  - `FinancingListPage` & `FinancingDetailPage`: Filterable EMI contracts list, full repayment schedule table, restructuring & waiver modals, and integrated payment collection.
+  - `PaymentHistoryPage`: Immutable receipt ledger with PDF receipt downloads and ADMIN payment reversal modal.
+  - `OverdueInstallmentsPage` & `FinancialReportsPage`: Overdue customer contact recovery queue and date-range daily collections breakdown.
+  - Integrated into `SaleDetailPage` (`CreateFinancingPlanModal` and `CollectPaymentModal`).
+
 ---
 
 ## Automated Test Results
 
-### Summary: 15 Test Files, 126 Tests Executed, 126 Tests Passed (100% Pass Rate)
+### Summary: 17 Test Files, 150 Tests Executed, 150 Tests Passed (100% Pass Rate)
 
-#### Backend API Suite (`services/api`) — 91 Tests Passed:
+#### Backend API Suite (`services/api`) — 106 Tests Passed:
 
+0. `src/tests/finance.test.ts` (15 tests passed):
+   - Financing plan lifecycle: creation in DRAFT, rejection when down payment covers/exceeds grand total, activation and installment schedule generation, interest math accuracy (`ZERO_INTEREST`, `FLAT_RATE`, `REDUCING_BALANCE`) with final-installment rounding absorption.
+   - Installment waiver adjustment by ADMIN and rejection for STAFF/MANAGER.
+   - Atomic payment collection with FIFO overdue-first allocation and overpayment rejection.
+   - Duplicate submission protection via `idempotencyKey` returning the original payment receipt cleanly.
+   - Payment reversal by ADMIN restoring installment balances, sale `balanceAmount`, and plan `outstandingAmount`.
+   - Scheduled overdue detection job marking past-due installments and updating plan status to `OVERDUE`.
+   - Real-time MongoDB aggregations for financial dashboard, daily collections, and overdue reports.
+   - A4 PDF receipt generation and streaming download, plus strict RBAC checks across ADMIN, MANAGER, and STAFF.
 1. `src/tests/sales.test.ts` (13 tests passed):
    - Tax calculation math: intra-state (UP 09: CGST 50% + SGST 50%) vs inter-state (IGST 100%), tax-exclusive vs tax-inclusive math.
    - Live tax preview calculation endpoint accessible to authenticated staff.
@@ -318,8 +351,12 @@
     - 404 standard error envelope.
     - API root service descriptor.
 
-#### Frontend Web Suite (`apps/web`) — 35 Tests Passed:
+#### Frontend Web Suite (`apps/web`) — 44 Tests Passed:
 
+0. `src/tests/finance.test.ts` (9 tests passed):
+   - Financing plan creation validation (`ZERO_INTEREST`, `FLAT_RATE`, `REDUCING_BALANCE`, restructuring reason constraints).
+   - Payment collection validation (`CASH` vs `UPI`/`BANK_TRANSFER` mandatory `transactionReference`), reversal & installment waiver reason validation.
+   - Centralized RBAC permissions matrix checks across `ADMIN`, `MANAGER`, and `STAFF` for financing plans, installments, collections, and reversals.
 1. `src/tests/sales.test.ts` (12 tests passed):
    - Tax rule creation validation (EV 5% rate, negative/excess rate rejection).
    - Full payment sale schema validation with positive price and discount boundaries.
@@ -378,5 +415,5 @@
 - [x] **Module 02**: Customer Registry & KYC Processing (Completed & Verified).
 - [x] **Module 03**: Rickshaw Inventory & Supplier Management (Completed & Verified).
 - [x] **Module 04**: Sales Management, Vehicle Assignment & GST Invoicing (Completed & Verified).
-- [ ] **Module 05**: Down Payments, Installments (EMI), and Cash/UPI Receipts.
+- [x] **Module 05**: Financing, Down Payments, EMI/Installments & Payment Receipts (Completed & Verified).
 - [ ] **Module 06**: Encrypted Document Vault & Dealership Audit Logs.

@@ -10,6 +10,9 @@ import {
   Building2,
   TrendingUp,
   Receipt,
+  IndianRupee,
+  FileCheck2,
+  AlertTriangle,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
@@ -66,6 +69,26 @@ export const MobileNav: React.FC<MobileNavProps> = ({
             id: 'sales',
             label: 'Sales & Invoices',
             icon: <Receipt className="w-5 h-5" />,
+          },
+          {
+            id: 'finance-dashboard',
+            label: 'Finance & EMI',
+            icon: <IndianRupee className="w-5 h-5" />,
+          },
+          {
+            id: 'financing',
+            label: 'Financing Plans',
+            icon: <FileCheck2 className="w-5 h-5" />,
+          },
+          {
+            id: 'payments',
+            label: 'Payment Receipts',
+            icon: <Receipt className="w-5 h-5" />,
+          },
+          {
+            id: 'overdue-installments',
+            label: 'Overdue EMIs',
+            icon: <AlertTriangle className="w-5 h-5" />,
           },
         ]
       : []),

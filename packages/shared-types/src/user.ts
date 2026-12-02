@@ -71,6 +71,19 @@ export type Permission =
   | 'tax-rules:read'
   | 'tax-rules:manage'
   | 'invoices:download'
+  | 'financing:read'
+  | 'financing:create'
+  | 'financing:activate'
+  | 'financing:restructure'
+  | 'installments:read'
+  | 'installments:waive'
+  | 'payments:read'
+  | 'payments:collect'
+  | 'payments:reverse'
+  | 'payments:receipt:download'
+  | 'finance:reports'
+  | 'finance:adjust'
+  | 'finance:audit:read'
   | 'documents:read'
   | 'documents:upload'
   | 'documents:review'
@@ -115,6 +128,19 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'tax-rules:read',
     'tax-rules:manage',
     'invoices:download',
+    'financing:read',
+    'financing:create',
+    'financing:activate',
+    'financing:restructure',
+    'installments:read',
+    'installments:waive',
+    'payments:read',
+    'payments:collect',
+    'payments:reverse',
+    'payments:receipt:download',
+    'finance:reports',
+    'finance:adjust',
+    'finance:audit:read',
     'documents:read',
     'documents:upload',
     'documents:review',
@@ -146,6 +172,14 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'sales:reports',
     'tax-rules:read',
     'invoices:download',
+    'financing:read',
+    'financing:create',
+    'financing:activate',
+    'installments:read',
+    'payments:read',
+    'payments:collect',
+    'payments:receipt:download',
+    'finance:reports',
     'documents:read',
     'documents:upload',
     'documents:review',
@@ -162,6 +196,11 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'sales:create',
     'tax-rules:read',
     'invoices:download',
+    'financing:read',
+    'installments:read',
+    'payments:read',
+    'payments:collect',
+    'payments:receipt:download',
     'documents:read',
     'documents:upload',
   ],

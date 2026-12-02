@@ -12,6 +12,12 @@ import { customerRoutes } from './modules/customer/customer.routes.js';
 import { supplierRouter } from './modules/supplier/supplier.routes.js';
 import { inventoryRouter } from './modules/inventory/inventory.routes.js';
 import { salesRouter } from './modules/sales/sales.routes.js';
+import {
+  financingRouter,
+  installmentsRouter,
+  paymentsRouter,
+  financeRouter,
+} from './modules/finance/finance.routes.js';
 import { NotFoundError } from './utils/apiError.js';
 
 export function createApp(): Express {
@@ -61,6 +67,12 @@ export function createApp(): Express {
 
   // Module 04: Sales Management, Vehicle Assignment & GST Invoicing Routes
   app.use(`${config.API_PREFIX}/sales`, salesRouter);
+
+  // Module 05: Financing, Installments & Payment Receipts Routes
+  app.use(`${config.API_PREFIX}/financing`, financingRouter);
+  app.use(`${config.API_PREFIX}/installments`, installmentsRouter);
+  app.use(`${config.API_PREFIX}/payments`, paymentsRouter);
+  app.use(`${config.API_PREFIX}/finance`, financeRouter);
 
   // Root redirect / basic info
   app.get('/', (_req, res) => {
