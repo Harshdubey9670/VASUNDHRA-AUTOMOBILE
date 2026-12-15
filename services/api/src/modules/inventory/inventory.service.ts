@@ -33,11 +33,9 @@ import { VehicleDocument } from '../../models/vehicleDocument.model.js';
 import { Supplier } from '../../models/supplier.model.js';
 import { storageService } from '../../storage/s3Storage.js';
 import { AuditService } from '../../services/audit.service.js';
+import { config } from '../../config/env.js';
+import { generateServerStorageKey, validateDocumentUpload } from '../../utils/fileValidation.js';
 import { BadRequestError, ConflictError, NotFoundError } from '../../utils/apiError.js';
-
-function sanitizeFileName(name: string): string {
-  return name.replace(/[^a-zA-Z0-9._-]/g, '_');
-}
 
 // Allowed state transitions for vehicle stock
 const VALID_STOCK_TRANSITIONS: Record<VehicleStockStatus, VehicleStockStatus[]> = {
@@ -1027,39 +1025,43 @@ export class InventoryService {
       throw new NotFoundError('Vehicle inventory record not found');
     }
 
-    const allowedMimeTypes = ['application/pdf', 'image/jpeg', 'image/png'];
-    if (!allowedMimeTypes.includes(file.mimetype)) {
-      throw new BadRequestError(
-        `Invalid file type '${file.mimetype}'. Only PDF, JPEG, and PNG files are accepted.`,
-      );
-    }
-
-    if (file.size > 5 * 1024 * 1024) {
-      throw new BadRequestError('File size exceeds the 5 MB maximum limit.');
-    }
-
-    const checksum = crypto.createHash('sha256').update(file.buffer).digest('hex');
-    const safeOriginalName = sanitizeFileName(file.originalname);
-    const uniqueSuffix = crypto.randomBytes(8).toString('hex');
-    const storageKey = `vehicles/${vehicle._id}/${documentType.toLowerCase()}_${uniqueSuffix}_${safeOriginalName}`;
+    const validated = validateDocumentUpload(file);
+    const storageKey = generateServerStorageKey(
+      `vehicles/${vehicle._id}/${documentType.toLowerCase()}`,
+      validated.sanitizedFileName,
+    );
 
     await storageService.uploadFile({
       storageKey,
       buffer: file.buffer,
-      mimeType: file.mimetype,
+      mimeType: validated.mimeType,
+      originalFileName: validated.sanitizedFileName,
+      isEncrypted: true,
+      metadata: {
+        vehicleInventoryId: vehicle._id.toString(),
+        documentType,
+        uploadedBy: userId,
+        checksum: validated.checksumSha256,
+      },
     });
 
-    const doc = await VehicleDocument.create({
-      vehicleInventoryId: vehicle._id,
-      documentType,
-      originalFileName: file.originalname,
-      storageKey,
-      mimeType: file.mimetype,
-      fileSize: file.size,
-      checksum,
-      uploadedBy: new mongoose.Types.ObjectId(userId),
-      uploadedAt: new Date(),
-    });
+    let doc;
+    try {
+      doc = await VehicleDocument.create({
+        vehicleInventoryId: vehicle._id,
+        documentType,
+        originalFileName: validated.sanitizedFileName,
+        storageKey,
+        mimeType: validated.mimeType,
+        fileSize: validated.fileSize,
+        checksum: validated.checksumSha256,
+        uploadedBy: new mongoose.Types.ObjectId(userId),
+        uploadedAt: new Date(),
+      });
+    } catch (dbError) {
+      await storageService.deleteFile(storageKey).catch(() => {});
+      throw dbError;
+    }
 
     await AuditService.record({
       action: 'VEHICLE_DOC_UPLOAD',
@@ -1070,8 +1072,9 @@ export class InventoryService {
         vehicleInventoryId: vehicle._id.toString(),
         vehicleCode: vehicle.vehicleCode,
         documentType,
-        originalFileName: file.originalname,
-        fileSize: file.size,
+        originalFileName: validated.sanitizedFileName,
+        fileSize: validated.fileSize,
+        checksum: validated.checksumSha256,
       },
       ipAddress,
       userAgent,
@@ -1103,8 +1106,11 @@ export class InventoryService {
       throw new NotFoundError('Vehicle document not found for this vehicle');
     }
 
-    // 900 seconds (15 minutes) temporary presigned URL
-    const downloadUrl = await storageService.getPresignedDownloadUrl(doc.storageKey, 900);
+    const downloadUrl = await storageService.getPresignedDownloadUrl(
+      doc.storageKey,
+      config.STORAGE_PRESIGN_EXPIRY_SECONDS,
+      doc.originalFileName,
+    );
 
     await AuditService.record({
       action: 'VEHICLE_DOC_DOWNLOAD',

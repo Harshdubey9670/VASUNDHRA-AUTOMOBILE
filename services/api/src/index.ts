@@ -1,6 +1,7 @@
 import { createApp } from './app.js';
 import { config } from './config/env.js';
 import { dbConnection } from './database/connection.js';
+import { storageService } from './storage/s3Storage.js';
 import { logger } from './utils/logger.js';
 import type { Server } from 'http';
 
@@ -9,6 +10,34 @@ async function bootstrap(): Promise<void> {
   let server: Server;
 
   try {
+    // Validate storage provider configuration on startup
+    const storageValidation = storageService.validateConfiguration();
+    for (const warning of storageValidation.warnings) {
+      logger.warn(`[Storage Config Warning] ${warning}`);
+    }
+    if (!storageValidation.valid) {
+      for (const errMsg of storageValidation.errors) {
+        logger.error(`[Storage Config Error] ${errMsg}`);
+      }
+      if (config.NODE_ENV === 'production') {
+        throw new Error(`Invalid storage configuration: ${storageValidation.errors.join(' ')}`);
+      }
+    } else if (storageValidation.configured && config.NODE_ENV !== 'test') {
+      const storageHealth = await storageService.checkHealth();
+      if (storageHealth.status === 'ready') {
+        logger.info('Private S3-compatible document storage verified ready', {
+          provider: storageHealth.provider,
+          bucket: storageHealth.bucket,
+          encryptionMode: storageHealth.encryptionMode,
+        });
+      } else {
+        logger.warn('Private S3-compatible document storage health check reported issue', {
+          provider: storageHealth.provider,
+          status: storageHealth.status,
+          error: storageHealth.error,
+        });
+      }
+    }
     // Attempt database connection (does not crash app immediately if DB is temporarily unreachable in dev)
     try {
       await dbConnection.connect(config.MONGODB_URI);

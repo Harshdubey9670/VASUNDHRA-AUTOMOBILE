@@ -20,6 +20,11 @@ const SENSITIVE_KEY_PATTERNS = [
   /apikey/i,
   /accesskey/i,
   /secretkey/i,
+  /kmskey/i,
+  /signedurl/i,
+  /downloadurl/i,
+  /presigned/i,
+  /x-amz-/i,
   /cvv/i,
   /creditcard/i,
   /cardnumber/i,
@@ -34,6 +39,10 @@ const PAN_REGEX = /\b[A-Z]{5}[0-9]{4}[A-Z]{1}\b/gi;
 // Regex for Bearer tokens
 const BEARER_TOKEN_REGEX = /Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi;
 
+// Regex for S3 presigned URL signatures / credentials in query strings
+const S3_SIGNATURE_REGEX =
+  /(X-Amz-(?:Signature|Credential|Security-Token)|AWSAccessKeyId|Signature)=[^&\s]+/gi;
+
 /**
  * Mask string values if they match sensitive patterns
  */
@@ -42,6 +51,7 @@ export function maskSensitiveString(input: string): string {
 
   return input
     .replace(BEARER_TOKEN_REGEX, 'Bearer [REDACTED_TOKEN]')
+    .replace(S3_SIGNATURE_REGEX, '$1=[REDACTED]')
     .replace(AADHAAR_REGEX, (match) => {
       const clean = match.replace(/[\s-]/g, '');
       return `XXXX-XXXX-${clean.slice(-4)}`;

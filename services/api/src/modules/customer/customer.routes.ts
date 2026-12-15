@@ -17,14 +17,16 @@ import {
   kycStatusUpdateSchema,
 } from '@autodesk/validation';
 import { BadRequestError } from '../../utils/apiError.js';
+import { config } from '../../config/env.js';
 
 const router = Router();
 
 // Configure Multer for in-memory private storage uploads
+const MAX_UPLOAD_BYTES = config.STORAGE_MAX_FILE_SIZE_MB * 1024 * 1024;
 const multerUpload = multer({
   storage: multer.memoryStorage(),
   limits: {
-    fileSize: 5 * 1024 * 1024, // 5MB
+    fileSize: MAX_UPLOAD_BYTES,
     files: 1,
   },
   fileFilter: (_req, file, cb) => {
@@ -49,7 +51,11 @@ function handleFileUpload(fieldName: string) {
       if (err) {
         if (err instanceof MulterError) {
           if (err.code === 'LIMIT_FILE_SIZE') {
-            return next(new BadRequestError('File size exceeds the 5 MB maximum limit'));
+            return next(
+              new BadRequestError(
+                `File size exceeds the ${config.STORAGE_MAX_FILE_SIZE_MB} MB maximum limit`,
+              ),
+            );
           }
           return next(new BadRequestError(`File upload error: ${err.message}`));
         }

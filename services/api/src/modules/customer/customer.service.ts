@@ -17,6 +17,8 @@ import { Customer, type ICustomer } from '../../models/customer.model.js';
 import { CustomerDocument } from '../../models/customerDocument.model.js';
 import { storageService } from '../../storage/s3Storage.js';
 import { AuditService } from '../../services/audit.service.js';
+import { config } from '../../config/env.js';
+import { generateServerStorageKey, validateDocumentUpload } from '../../utils/fileValidation.js';
 import {
   BadRequestError,
   ConflictError,
@@ -30,10 +32,6 @@ function maskPan(pan: string): string {
     return `${clean.substring(0, 5)}****${clean.substring(9)}`;
   }
   return clean;
-}
-
-function sanitizeFileName(name: string): string {
-  return name.replace(/[^a-zA-Z0-9._-]/g, '_');
 }
 
 export class CustomerService {
@@ -409,54 +407,49 @@ export class CustomerService {
       throw new BadRequestError('No file uploaded or file buffer is empty');
     }
 
-    // Validate mime type
-    const allowedMimeTypes = ['application/pdf', 'image/jpeg', 'image/png'];
-    if (!allowedMimeTypes.includes(file.mimetype)) {
-      throw new BadRequestError(
-        `Invalid file type '${file.mimetype}'. Allowed formats: PDF, JPEG, PNG.`,
-      );
-    }
+    // Strict server-side binary, extension, MIME, size validation & SHA-256 checksum
+    const validated = validateDocumentUpload(file);
 
-    // Validate size (max 5MB)
-    const MAX_FILE_SIZE = 5 * 1024 * 1024;
-    if (file.size > MAX_FILE_SIZE) {
-      throw new BadRequestError('File size exceeds the 5 MB maximum limit');
-    }
+    // Generate unguessable server-side storage key (never trust client key or checksum)
+    const uniqueKey = generateServerStorageKey(
+      `customers/${customerId}`,
+      validated.sanitizedFileName,
+    );
 
-    // Calculate SHA-256 checksum
-    const checksum = crypto.createHash('sha256').update(file.buffer).digest('hex');
-
-    // Generate secure storage key
-    const sanitizedName = sanitizeFileName(file.originalname);
-    const uniqueKey = `customers/${customerId}/${Date.now()}-${crypto.randomBytes(4).toString('hex')}-${sanitizedName}`;
-
-    // Upload to private storage
+    // Upload encrypted file to private S3 storage
     await storageService.uploadFile({
       storageKey: uniqueKey,
       buffer: file.buffer,
-      mimeType: file.mimetype,
+      mimeType: validated.mimeType,
+      originalFileName: validated.sanitizedFileName,
       isEncrypted: true,
       metadata: {
         customerId,
         documentType,
         uploadedBy: userId,
-        checksum,
+        checksum: validated.checksumSha256,
       },
     });
 
-    // Create document record
-    const document = await CustomerDocument.create({
-      customerId: customer._id,
-      documentType,
-      originalFileName: file.originalname,
-      storageKey: uniqueKey,
-      mimeType: file.mimetype,
-      fileSize: file.size,
-      checksum,
-      documentStatus: 'UPLOADED',
-      uploadedBy: new mongoose.Types.ObjectId(userId),
-      uploadedAt: new Date(),
-    });
+    // Create document record; roll back S3 object if DB creation fails
+    let document;
+    try {
+      document = await CustomerDocument.create({
+        customerId: customer._id,
+        documentType,
+        originalFileName: validated.sanitizedFileName,
+        storageKey: uniqueKey,
+        mimeType: validated.mimeType,
+        fileSize: validated.fileSize,
+        checksum: validated.checksumSha256,
+        documentStatus: 'UPLOADED',
+        uploadedBy: new mongoose.Types.ObjectId(userId),
+        uploadedAt: new Date(),
+      });
+    } catch (dbError) {
+      await storageService.deleteFile(uniqueKey).catch(() => {});
+      throw dbError;
+    }
 
     // If customer KYC status was NOT_STARTED, transition to PENDING
     if (customer.kycStatus === 'NOT_STARTED') {
@@ -474,9 +467,9 @@ export class CustomerService {
       metadata: {
         customerId,
         documentType,
-        originalFileName: file.originalname,
-        fileSize: file.size,
-        checksum,
+        originalFileName: validated.sanitizedFileName,
+        fileSize: validated.fileSize,
+        checksum: validated.checksumSha256,
       },
     });
 
@@ -561,10 +554,11 @@ export class CustomerService {
       throw new NotFoundError('Document not found for this customer');
     }
 
-    const expiresInSeconds = 900; // 15 minutes
+    const expiresInSeconds = config.STORAGE_PRESIGN_EXPIRY_SECONDS;
     const downloadUrl = await storageService.getPresignedDownloadUrl(
       document.storageKey,
       expiresInSeconds,
+      document.originalFileName,
     );
 
     await AuditService.record({

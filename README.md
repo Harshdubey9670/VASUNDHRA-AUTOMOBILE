@@ -285,7 +285,7 @@ npm run build
 # 4. Initialize Dealership Owner
 npm run bootstrap:owner
 
-# 5. Run Automated Verification Tests (157 Vitest tests across 18 suites)
+# 5. Run Automated Verification Tests (169 Vitest tests across 19 suites)
 npm test
 
 # 6. Run Real Browser E2E Suite (Playwright Chrome)

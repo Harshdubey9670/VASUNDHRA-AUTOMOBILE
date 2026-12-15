@@ -230,9 +230,14 @@
 
 ## Automated Test Results
 
-### Summary: 18 Vitest Suites (157 Tests Passed) + 1 Playwright E2E Suite (3 End-to-End Chrome Workflows Passed) — 100% Pass Rate
+### Summary: 19 Vitest Suites (169 Tests Passed) + 1 Playwright E2E Suite (3 End-to-End Chrome Workflows Passed) — 100% Pass Rate
 
-#### Backend API Suite (`services/api`) — 107 Tests Passed:
+#### Backend API Suite (`services/api`) — 119 Tests Passed:
+
+- `src/tests/storage.test.ts` (12 tests passed — Module 06A):
+  - Binary magic-byte (`%PDF-`, JPEG `FF D8 FF`, PNG `89 50 4E 47`), extension/MIME mismatch, empty-file, and >5 MB upload rejection with exact server-side SHA-256 verification.
+  - Real AWS SDK v3 `PutObjectCommand` (`AES256` and `aws:kms` + `SSEKMSKeyId`), `HeadBucketCommand` health check, `ResponseContentDisposition: attachment` presigned URLs, missing credentials 503 enforcement in dev/production, test-only isolated storage, and signed URL/key log redaction.
+  - End-to-end API JPEG upload byte verification, DB-failure S3 object cleanup rollback, and IDOR cross-customer download prevention.
 
 0. `src/tests/finance.test.ts` (15 tests passed):
    - Financing plan lifecycle: creation in DRAFT, rejection when down payment covers/exceeds grand total, activation and installment schedule generation, interest math accuracy (`ZERO_INTEREST`, `FLAT_RATE`, `REDUCING_BALANCE`) with final-installment rounding absorption.
@@ -417,7 +422,7 @@
 ## Known External Dependencies & Limitations
 
 1. **Production SMTP/SES Email Provider**: Password reset emails in development and test mode are captured safely in an in-memory outbox (`EmailService.getMockOutbox()`). Real SMTP/AWS SES integration is pending for production.
-2. **Real S3 SDK Integration (Module 06 Scope)**: `S3CompatibleStorageService` currently acts as a storage abstraction returning simulated S3 locations and mock presigned URLs (`?mock_signed=true`) without calling AWS S3 / R2 / MinIO APIs yet. Real `@aws-sdk/client-s3` integration and centralized audit log UI belong to Module 06.
+2. **S3 Credentials Required for Live Uploads (Phase 06A Implemented)**: `@aws-sdk/client-s3` and `@aws-sdk/s3-request-presigner` are wired for AWS S3, Cloudflare R2, and MinIO with `AES256`/`aws:kms` encryption and `HeadBucketCommand` checks; live non-test environments refuse fake uploads (`503 STORAGE_NOT_CONFIGURED`) until real S3-compatible credentials are configured. Centralized Document Vault UI and Audit Log viewers remain in Phases 06B–06D.
 3. **Background Job Scheduling**: `SalesService.checkAndReleaseExpiredReservations()` and `InstallmentSchedulerService.checkAndMarkOverdueInstallments()` are implemented and exposed via manual API triggers; automatic interval/cron registration on API startup is still pending.
 
 ---
@@ -429,4 +434,4 @@
 - [x] **Module 03**: Rickshaw Inventory & Supplier Management (Completed & Verified).
 - [x] **Module 04**: Sales Management, Vehicle Assignment & GST Invoicing (Completed & Verified).
 - [x] **Module 05**: Financing, Down Payments, EMI/Installments & Payment Receipts (Completed & Verified).
-- [ ] **Module 06**: Encrypted Document Vault & Dealership Audit Logs.
+- [ ] **Module 06**: Encrypted Document Vault & Dealership Audit Logs (**Phase 06A S3 SDK & Upload Hardening Complete**; Phases 06B–06D pending).
