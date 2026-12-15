@@ -84,8 +84,26 @@ export class AuthController {
   public async logout(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const rawRefreshToken = req.cookies?.autodesk_refresh;
-      const currentTokenFamilyId = req.tokenFamilyId;
-      const userId = req.user?.id;
+      let currentTokenFamilyId = req.tokenFamilyId;
+      let userId = req.user?.id;
+
+      // Extract tokenFamilyId/userId from Bearer header or accessToken cookie if logout is hit directly
+      if (!currentTokenFamilyId || !userId) {
+        const authHeader = req.headers.authorization;
+        const rawAccess =
+          authHeader && authHeader.startsWith('Bearer ')
+            ? authHeader.substring(7)
+            : req.cookies?.accessToken;
+        if (rawAccess) {
+          try {
+            const payload = TokenService.verifyAccessToken(rawAccess);
+            currentTokenFamilyId = currentTokenFamilyId || payload.tokenFamilyId;
+            userId = userId || payload.userId;
+          } catch {
+            // Expired/invalid access token still proceeds to cookie & refresh session cleanup
+          }
+        }
+      }
 
       await authService.logout(
         rawRefreshToken,

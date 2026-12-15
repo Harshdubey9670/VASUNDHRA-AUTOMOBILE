@@ -5,6 +5,7 @@ import cookieParser from 'cookie-parser';
 import { config } from './config/env.js';
 import { requestLogger } from './middleware/requestLogger.js';
 import { errorHandler } from './middleware/errorHandler.js';
+import { globalApiRateLimiter } from './middleware/rateLimiter.js';
 import { healthRoutes } from './modules/health/health.routes.js';
 import { authRoutes } from './modules/auth/auth.routes.js';
 import { userRoutes } from './modules/user/user.routes.js';
@@ -22,8 +23,25 @@ import { vaultRoutes } from './modules/vault/vault.routes.js';
 import { auditRoutes } from './modules/audit/audit.routes.js';
 import { NotFoundError } from './utils/apiError.js';
 
+function resolveTrustProxySetting(raw: string): boolean | number | string[] | string {
+  const trimmed = raw.trim();
+  const lower = trimmed.toLowerCase();
+  if (lower === 'false' || lower === '0' || lower === '') return false;
+  if (/^\d+$/.test(trimmed)) return Number(trimmed);
+  if (trimmed.includes(',')) {
+    return trimmed
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+  return trimmed;
+}
+
 export function createApp(): Express {
   const app = express();
+
+  // Reverse-proxy trust configured explicitly (never blanket true)
+  app.set('trust proxy', resolveTrustProxySetting(config.TRUST_PROXY));
 
   // Security headers
   app.use(
@@ -51,6 +69,9 @@ export function createApp(): Express {
 
   // Centralized request logging
   app.use(requestLogger);
+
+  // Global API rate limiting wired from validated env config
+  app.use(config.API_PREFIX, globalApiRateLimiter);
 
   // Health check routes
   app.use('/health', healthRoutes);

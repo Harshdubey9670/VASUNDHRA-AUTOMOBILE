@@ -7,6 +7,7 @@ import { Session } from '../models/session.model.js';
 import { PasswordResetToken } from '../models/passwordReset.model.js';
 import { PasswordService } from '../services/password.service.js';
 import { TokenService } from '../services/token.service.js';
+import { issueTestAccessToken } from './helpers/issueTestToken.js';
 import { EmailService } from '../services/email.service.js';
 import { config } from '../config/env.js';
 
@@ -348,7 +349,7 @@ describe('Module 01: Authentication & Token Security Tests', () => {
       status: 'ACTIVE',
     });
 
-    const accessToken = TokenService.generateAccessToken({
+    const accessToken = await issueTestAccessToken({
       userId: user._id.toString(),
       role: 'ADMIN',
       tokenFamilyId: 'family-csrf',

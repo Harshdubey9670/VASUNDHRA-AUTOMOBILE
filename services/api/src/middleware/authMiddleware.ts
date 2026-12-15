@@ -4,6 +4,7 @@ import { hasPermission } from '@autodesk/shared-types';
 import { UnauthorizedError, ForbiddenError } from '../utils/apiError.js';
 import { TokenService } from '../services/token.service.js';
 import { User } from '../models/user.model.js';
+import { Session } from '../models/session.model.js';
 
 // Extend Express Request to include authenticated user and session metadata
 declare global {
@@ -70,6 +71,22 @@ export async function authenticate(
           'Password was changed. Please log in again with your new password.',
         );
       }
+    }
+
+    // Verify active non-revoked session family in MongoDB (ensures immediate revocation on logout/revoke/reuse)
+    if (!payload.tokenFamilyId) {
+      throw new UnauthorizedError('Invalid access token: missing session family.');
+    }
+
+    const activeSession = await Session.exists({
+      userId: user._id,
+      tokenFamilyId: payload.tokenFamilyId,
+      revokedAt: null,
+      expiresAt: { $gt: new Date() },
+    });
+
+    if (!activeSession) {
+      throw new UnauthorizedError('Session has been revoked or expired. Please log in again.');
     }
 
     req.user = user.toSummary();

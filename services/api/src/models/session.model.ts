@@ -60,6 +60,8 @@ const sessionSchema = new Schema<ISession>(
 
 // TTL index to automatically purge expired sessions after 60 days
 sessionSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 60 * 24 * 60 * 60 });
+// Fast lookup index for authenticate() immediate session revocation check
+sessionSchema.index({ userId: 1, tokenFamilyId: 1, revokedAt: 1, expiresAt: 1 });
 
 sessionSchema.methods.isRevoked = function (this: ISession): boolean {
   return Boolean(this.revokedAt);

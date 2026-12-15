@@ -6,7 +6,7 @@ import { createApp } from '../app.js';
 import { User } from '../models/user.model.js';
 import { Customer } from '../models/customer.model.js';
 import { CustomerDocument } from '../models/customerDocument.model.js';
-import { TokenService } from '../services/token.service.js';
+import { issueTestAccessToken } from './helpers/issueTestToken.js';
 import { PasswordService } from '../services/password.service.js';
 import {
   S3CompatibleStorageService,
@@ -334,7 +334,7 @@ describe('Module 06A: Real S3-Compatible Storage, Encryption & Upload Security T
         role: 'STAFF',
         status: 'ACTIVE',
       });
-      staffToken = TokenService.generateAccessToken({
+      staffToken = await issueTestAccessToken({
         userId: staff._id.toString(),
         role: 'STAFF',
         tokenFamilyId: 'fam-vault-test',

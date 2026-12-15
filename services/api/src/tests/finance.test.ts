@@ -9,7 +9,7 @@ import { Sale, type ISale } from '../models/sale.model.js';
 import { InstallmentPlan } from '../models/installmentPlan.model.js';
 import { Installment } from '../models/installment.model.js';
 import { Payment } from '../models/payment.model.js';
-import { TokenService } from '../services/token.service.js';
+import { issueTestAccessToken } from './helpers/issueTestToken.js';
 import { PasswordService } from '../services/password.service.js';
 import { InstallmentService } from '../modules/finance/installment.service.js';
 import { InstallmentSchedulerService } from '../modules/finance/installmentScheduler.service.js';
@@ -55,10 +55,11 @@ describe('Module 05: Financing, Installments & Payment Receipts Integration Test
       status: 'ACTIVE',
     });
     adminId = adminUser._id.toString();
-    adminToken = TokenService.generateAccessToken({
+    adminToken = await issueTestAccessToken({
       userId: adminId,
       role: 'ADMIN',
-      email: adminUser.email,
+      tokenFamilyId: 'finance-admin',
+      branch: 'Sultanpur Central',
     });
 
     // Create Manager User
@@ -71,10 +72,11 @@ describe('Module 05: Financing, Installments & Payment Receipts Integration Test
       status: 'ACTIVE',
     });
     managerId = managerUser._id.toString();
-    managerToken = TokenService.generateAccessToken({
+    managerToken = await issueTestAccessToken({
       userId: managerId,
       role: 'MANAGER',
-      email: managerUser.email,
+      tokenFamilyId: 'finance-manager',
+      branch: 'Sultanpur Central',
     });
 
     // Create Staff User
@@ -87,10 +89,11 @@ describe('Module 05: Financing, Installments & Payment Receipts Integration Test
       status: 'ACTIVE',
     });
     staffId = staffUser._id.toString();
-    staffToken = TokenService.generateAccessToken({
+    staffToken = await issueTestAccessToken({
       userId: staffId,
       role: 'STAFF',
-      email: staffUser.email,
+      tokenFamilyId: 'finance-staff',
+      branch: 'Sultanpur Central',
     });
 
     // Create Test Customer

@@ -5,7 +5,7 @@ import { User } from '../models/user.model.js';
 import { Customer } from '../models/customer.model.js';
 import { CustomerDocument } from '../models/customerDocument.model.js';
 import { PasswordService } from '../services/password.service.js';
-import { TokenService } from '../services/token.service.js';
+import { issueTestAccessToken } from './helpers/issueTestToken.js';
 import { storageService } from '../storage/s3Storage.js';
 
 describe('Module 02: Customer Registry & KYC Processing Integration Tests', () => {
@@ -56,21 +56,21 @@ describe('Module 02: Customer Registry & KYC Processing Integration Tests', () =
       status: 'ACTIVE',
     });
 
-    adminToken = TokenService.generateAccessToken({
+    adminToken = await issueTestAccessToken({
       userId: adminUser._id.toString(),
       role: 'ADMIN',
       tokenFamilyId: 'family-admin',
       branch: 'Sultanpur Central',
     });
 
-    managerToken = TokenService.generateAccessToken({
+    managerToken = await issueTestAccessToken({
       userId: managerUser._id.toString(),
       role: 'MANAGER',
       tokenFamilyId: 'family-manager',
       branch: 'Sultanpur Central',
     });
 
-    staffToken = TokenService.generateAccessToken({
+    staffToken = await issueTestAccessToken({
       userId: staffUser._id.toString(),
       role: 'STAFF',
       tokenFamilyId: 'family-staff',

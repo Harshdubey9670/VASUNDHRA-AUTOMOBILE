@@ -6,7 +6,7 @@ import { User } from '../models/user.model.js';
 import { AuditLog } from '../models/auditLog.model.js';
 import { AuditService } from '../services/audit.service.js';
 import { PasswordService } from '../services/password.service.js';
-import { TokenService } from '../services/token.service.js';
+import { issueTestAccessToken } from './helpers/issueTestToken.js';
 
 describe('Module 06C: Security Audit Log APIs & Admin Dashboard Integration Tests', () => {
   const app = createApp();
@@ -51,21 +51,21 @@ describe('Module 06C: Security Audit Log APIs & Admin Dashboard Integration Test
       status: 'ACTIVE',
     });
 
-    adminToken = TokenService.generateAccessToken({
+    adminToken = await issueTestAccessToken({
       userId: adminUser._id.toString(),
       role: 'ADMIN',
       tokenFamilyId: 'audit-admin',
       branch: 'Sultanpur Central',
     });
 
-    managerToken = TokenService.generateAccessToken({
+    managerToken = await issueTestAccessToken({
       userId: managerUser._id.toString(),
       role: 'MANAGER',
       tokenFamilyId: 'audit-manager',
       branch: 'Sultanpur Central',
     });
 
-    staffToken = TokenService.generateAccessToken({
+    staffToken = await issueTestAccessToken({
       userId: staffUser._id.toString(),
       role: 'STAFF',
       tokenFamilyId: 'audit-staff',

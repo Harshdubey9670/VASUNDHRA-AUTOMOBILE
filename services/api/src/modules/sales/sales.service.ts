@@ -1,4 +1,3 @@
-import crypto from 'node:crypto';
 import mongoose from 'mongoose';
 import { Sale } from '../../models/sale.model.js';
 import { Customer } from '../../models/customer.model.js';
@@ -6,6 +5,8 @@ import { VehicleInventory } from '../../models/vehicleInventory.model.js';
 import { StockMovement } from '../../models/stockMovement.model.js';
 import { TaxService, round2 } from './tax.service.js';
 import { AuditService } from '../../services/audit.service.js';
+import { withTransaction } from '../../utils/transaction.js';
+import { allocateNextSequenceCode } from '../../utils/sequenceGenerator.js';
 import {
   BadRequestError,
   ConflictError,
@@ -34,33 +35,11 @@ import type {
 
 export class SalesService {
   public static async generateSaleCode(): Promise<string> {
-    const today = new Date();
-    const dateStr = today.toISOString().slice(0, 10).replace(/-/g, '');
-
-    for (let attempts = 0; attempts < 10; attempts++) {
-      const randomHex = crypto.randomBytes(2).toString('hex').toUpperCase();
-      const code = `SALE-${dateStr}-${randomHex}`;
-      const existing = await Sale.exists({ saleCode: code });
-      if (!existing) {
-        return code;
-      }
-    }
-    return `SALE-${dateStr}-${Date.now().toString(36).slice(-4).toUpperCase()}`;
+    return allocateNextSequenceCode('SALE');
   }
 
   public static async generateInvoiceNumber(): Promise<string> {
-    const today = new Date();
-    const dateStr = today.toISOString().slice(0, 10).replace(/-/g, '');
-
-    for (let attempts = 0; attempts < 10; attempts++) {
-      const randomHex = crypto.randomBytes(2).toString('hex').toUpperCase();
-      const invoiceNumber = `INV-${dateStr}-${randomHex}`;
-      const existing = await Sale.exists({ invoiceNumber });
-      if (!existing) {
-        return invoiceNumber;
-      }
-    }
-    return `INV-${dateStr}-${Date.now().toString(36).slice(-4).toUpperCase()}`;
+    return allocateNextSequenceCode('INV');
   }
 
   public static async createDraftSale(
@@ -371,65 +350,81 @@ export class SalesService {
     input: SaleReserveInput,
     userId: string,
   ): Promise<SaleDetail> {
-    const sale = await Sale.findById(saleId);
-    if (!sale) {
-      throw new NotFoundError('Sale record not found');
-    }
-    if (sale.saleStatus !== 'DRAFT') {
-      throw new BadRequestError(`Cannot reserve vehicle for sale in status ${sale.saleStatus}`);
-    }
+    return withTransaction(async (session) => {
+      const sale = await Sale.findById(saleId).session(session || null);
+      if (!sale) {
+        throw new NotFoundError('Sale record not found');
+      }
+      if (sale.saleStatus !== 'DRAFT') {
+        throw new BadRequestError(`Cannot reserve vehicle for sale in status ${sale.saleStatus}`);
+      }
 
-    // Atomically transition vehicle from IN_STOCK to RESERVED
-    const vehicle = await VehicleInventory.findOneAndUpdate(
-      { _id: sale.vehicleInventoryId, currentStatus: 'IN_STOCK' },
-      { currentStatus: 'RESERVED', updatedBy: new mongoose.Types.ObjectId(userId) },
-      { new: true },
-    );
+      const hours = input.reservationHours || 48;
+      const reservedAt = new Date();
+      const reservedUntil = new Date(reservedAt.getTime() + hours * 3600000);
+      const reservationReference = `RES-${Date.now().toString(36).toUpperCase()}`;
 
-    if (!vehicle) {
-      throw new ConflictError(
-        'Vehicle is no longer available in stock to be reserved. It may have been sold or reserved concurrently.',
-      );
-    }
-
-    const hours = input.reservationHours || 48;
-    const reservedAt = new Date();
-    const reservedUntil = new Date(reservedAt.getTime() + hours * 3600000);
-    const reservationReference = `RES-${Date.now().toString(36).toUpperCase()}`;
-
-    // Record stock movement
-    await StockMovement.create({
-      vehicleInventoryId: vehicle._id,
-      previousStatus: 'IN_STOCK',
-      newStatus: 'RESERVED',
-      reason: `Vehicle reserved for sale ${sale.saleCode} (valid for ${hours}h)`,
-      changedBy: new mongoose.Types.ObjectId(userId),
-      timestamp: reservedAt,
-    });
-
-    sale.saleStatus = 'RESERVED';
-    sale.reservedAt = reservedAt;
-    sale.reservedUntil = reservedUntil;
-    sale.reservedBy = new mongoose.Types.ObjectId(userId);
-    sale.reservationReference = reservationReference;
-    if (input.notes) sale.notes = input.notes;
-    sale.updatedBy = new mongoose.Types.ObjectId(userId);
-
-    await sale.save();
-
-    await AuditService.record({
-      action: 'SALE_RESERVE',
-      performedByUserId: userId,
-      targetEntity: 'Sale',
-      targetEntityId: sale._id.toString(),
-      metadata: {
-        saleCode: sale.saleCode,
+      const saleUpdate: Record<string, unknown> = {
+        saleStatus: 'RESERVED',
+        reservedAt,
+        reservedUntil,
+        reservedBy: new mongoose.Types.ObjectId(userId),
         reservationReference,
-        reservedUntil: reservedUntil.toISOString(),
-      },
-    });
+        updatedBy: new mongoose.Types.ObjectId(userId),
+      };
+      if (input.notes) saleUpdate.notes = input.notes;
 
-    return sale.toDetail();
+      const updatedSale = await Sale.findOneAndUpdate(
+        { _id: sale._id, saleStatus: 'DRAFT' },
+        { $set: saleUpdate },
+        { new: true, session: session || undefined },
+      );
+      if (!updatedSale) {
+        throw new ConflictError('Sale status changed concurrently and could not be reserved.');
+      }
+
+      // Atomically claim vehicle from IN_STOCK to RESERVED inside the same transaction
+      const vehicle = await VehicleInventory.findOneAndUpdate(
+        { _id: updatedSale.vehicleInventoryId, currentStatus: 'IN_STOCK' },
+        { currentStatus: 'RESERVED', updatedBy: new mongoose.Types.ObjectId(userId) },
+        { new: true, session: session || undefined },
+      );
+
+      if (!vehicle) {
+        throw new ConflictError(
+          'Vehicle is no longer available in stock to be reserved. It may have been sold or reserved concurrently.',
+        );
+      }
+
+      // Record stock movement atomically inside the same transaction
+      await StockMovement.create(
+        [
+          {
+            vehicleInventoryId: vehicle._id,
+            previousStatus: 'IN_STOCK',
+            newStatus: 'RESERVED',
+            reason: `Vehicle reserved for sale ${updatedSale.saleCode} (valid for ${hours}h)`,
+            changedBy: new mongoose.Types.ObjectId(userId),
+            timestamp: reservedAt,
+          },
+        ],
+        { session: session || undefined },
+      );
+
+      await AuditService.record({
+        action: 'SALE_RESERVE',
+        performedByUserId: userId,
+        targetEntity: 'Sale',
+        targetEntityId: updatedSale._id.toString(),
+        metadata: {
+          saleCode: updatedSale.saleCode,
+          reservationReference,
+          reservedUntil: reservedUntil.toISOString(),
+        },
+      });
+
+      return updatedSale.toDetail();
+    });
   }
 
   public static async confirmSale(
@@ -438,82 +433,105 @@ export class SalesService {
     userId: string,
     _userRole: UserRole,
   ): Promise<SaleDetail> {
-    const sale = await Sale.findById(saleId);
-    if (!sale) {
-      throw new NotFoundError('Sale record not found');
-    }
-    if (sale.saleStatus !== 'DRAFT' && sale.saleStatus !== 'RESERVED') {
-      throw new BadRequestError(`Cannot confirm sale with current status ${sale.saleStatus}`);
-    }
-
-    // Atomically transition vehicle from IN_STOCK or RESERVED to SOLD
-    const vehicle = await VehicleInventory.findOneAndUpdate(
-      {
-        _id: sale.vehicleInventoryId,
-        currentStatus: { $in: ['IN_STOCK', 'RESERVED'] },
-      },
-      {
-        currentStatus: 'SOLD',
-        updatedBy: new mongoose.Types.ObjectId(userId),
-      },
-      { new: true },
-    );
-
-    if (!vehicle) {
-      throw new ConflictError(
-        'Vehicle could not be confirmed as SOLD. Vehicle status has changed or was claimed concurrently.',
-      );
-    }
-
-    const invoiceNumber = await this.generateInvoiceNumber();
-    const confirmedAt = new Date();
-
-    // Record stock movement
-    await StockMovement.create({
-      vehicleInventoryId: vehicle._id,
-      previousStatus: sale.saleStatus === 'RESERVED' ? 'RESERVED' : 'IN_STOCK',
-      newStatus: 'SOLD',
-      reason: `Vehicle sold under invoice ${invoiceNumber} (Sale ${sale.saleCode})`,
-      changedBy: new mongoose.Types.ObjectId(userId),
-      timestamp: confirmedAt,
-    });
-
-    if (input.amountPaidAtSale !== undefined) {
-      sale.amountPaidAtSale = input.amountPaidAtSale;
-      sale.balanceAmount = Math.max(0, round2(sale.grandTotal - input.amountPaidAtSale));
-      if (sale.amountPaidAtSale >= sale.grandTotal) {
-        sale.paymentStatus = 'PAID';
-      } else if (sale.amountPaidAtSale > 0) {
-        sale.paymentStatus = 'PARTIALLY_PAID';
+    return withTransaction(async (session) => {
+      const sale = await Sale.findById(saleId).session(session || null);
+      if (!sale) {
+        throw new NotFoundError('Sale record not found');
       }
-    }
-    if (input.paymentMode) sale.paymentMode = input.paymentMode;
-    if (input.paymentReference) sale.paymentReference = input.paymentReference;
-    if (input.deliveryDate) sale.deliveryDate = new Date(input.deliveryDate);
-    if (input.notes) sale.notes = input.notes;
+      if (sale.saleStatus !== 'DRAFT' && sale.saleStatus !== 'RESERVED') {
+        throw new BadRequestError(`Cannot confirm sale with current status ${sale.saleStatus}`);
+      }
 
-    sale.saleStatus = 'CONFIRMED';
-    sale.invoiceNumber = invoiceNumber;
-    sale.confirmedAt = confirmedAt;
-    sale.confirmedBy = new mongoose.Types.ObjectId(userId);
-    sale.updatedBy = new mongoose.Types.ObjectId(userId);
+      const priorSaleStatus = sale.saleStatus;
+      const invoiceNumber = await this.generateInvoiceNumber();
+      const confirmedAt = new Date();
 
-    await sale.save();
-
-    await AuditService.record({
-      action: 'SALE_CONFIRM',
-      performedByUserId: userId,
-      targetEntity: 'Sale',
-      targetEntityId: sale._id.toString(),
-      metadata: {
-        saleCode: sale.saleCode,
+      const saleUpdate: Record<string, unknown> = {
+        saleStatus: 'CONFIRMED',
         invoiceNumber,
-        grandTotal: sale.grandTotal,
-        paymentStatus: sale.paymentStatus,
-      },
-    });
+        confirmedAt,
+        confirmedBy: new mongoose.Types.ObjectId(userId),
+        updatedBy: new mongoose.Types.ObjectId(userId),
+      };
 
-    return sale.toDetail();
+      if (input.amountPaidAtSale !== undefined) {
+        const balanceAmount = Math.max(0, round2(sale.grandTotal - input.amountPaidAtSale));
+        saleUpdate.amountPaidAtSale = input.amountPaidAtSale;
+        saleUpdate.balanceAmount = balanceAmount;
+        if (input.amountPaidAtSale >= sale.grandTotal) {
+          saleUpdate.paymentStatus = 'PAID';
+        } else if (input.amountPaidAtSale > 0) {
+          saleUpdate.paymentStatus = 'PARTIALLY_PAID';
+        } else {
+          saleUpdate.paymentStatus = 'UNPAID';
+        }
+      }
+      if (input.paymentMode) saleUpdate.paymentMode = input.paymentMode;
+      if (input.paymentReference) saleUpdate.paymentReference = input.paymentReference;
+      if (input.deliveryDate) saleUpdate.deliveryDate = new Date(input.deliveryDate);
+      if (input.notes) saleUpdate.notes = input.notes;
+
+      const confirmedSale = await Sale.findOneAndUpdate(
+        { _id: sale._id, saleStatus: { $in: ['DRAFT', 'RESERVED'] } },
+        { $set: saleUpdate },
+        { new: true, session: session || undefined },
+      );
+
+      if (!confirmedSale) {
+        throw new ConflictError(
+          'Sale could not be confirmed because its status changed concurrently.',
+        );
+      }
+
+      // Atomically transition vehicle from IN_STOCK or RESERVED to SOLD inside transaction
+      const vehicle = await VehicleInventory.findOneAndUpdate(
+        {
+          _id: confirmedSale.vehicleInventoryId,
+          currentStatus: { $in: ['IN_STOCK', 'RESERVED'] },
+        },
+        {
+          currentStatus: 'SOLD',
+          updatedBy: new mongoose.Types.ObjectId(userId),
+        },
+        { new: true, session: session || undefined },
+      );
+
+      if (!vehicle) {
+        throw new ConflictError(
+          'Vehicle could not be confirmed as SOLD. Vehicle status has changed or was claimed concurrently.',
+        );
+      }
+
+      // Record stock movement atomically inside the same transaction
+      await StockMovement.create(
+        [
+          {
+            vehicleInventoryId: vehicle._id,
+            previousStatus: priorSaleStatus === 'RESERVED' ? 'RESERVED' : 'IN_STOCK',
+            newStatus: 'SOLD',
+            reason: `Vehicle sold under invoice ${invoiceNumber} (Sale ${confirmedSale.saleCode})`,
+            changedBy: new mongoose.Types.ObjectId(userId),
+            timestamp: confirmedAt,
+          },
+        ],
+        { session: session || undefined },
+      );
+
+      await AuditService.record({
+        action: 'SALE_CONFIRM',
+        performedByUserId: userId,
+        targetEntity: 'Sale',
+        targetEntityId: confirmedSale._id.toString(),
+        metadata: {
+          saleCode: confirmedSale.saleCode,
+          invoiceNumber,
+          grandTotal: confirmedSale.grandTotal,
+          paymentStatus: confirmedSale.paymentStatus,
+        },
+      });
+
+      return confirmedSale.toDetail();
+    });
   }
 
   public static async cancelSale(
@@ -522,58 +540,80 @@ export class SalesService {
     userId: string,
     userRole: UserRole,
   ): Promise<SaleDetail> {
-    const sale = await Sale.findById(saleId);
-    if (!sale) {
-      throw new NotFoundError('Sale record not found');
-    }
-    if (sale.saleStatus === 'CANCELLED') {
-      throw new BadRequestError('Sale is already cancelled');
-    }
+    return withTransaction(async (session) => {
+      const sale = await Sale.findById(saleId).session(session || null);
+      if (!sale) {
+        throw new NotFoundError('Sale record not found');
+      }
+      if (sale.saleStatus === 'CANCELLED') {
+        throw new BadRequestError('Sale is already cancelled');
+      }
 
-    // Only ADMIN can cancel a CONFIRMED sale!
-    if (sale.saleStatus === 'CONFIRMED' && userRole !== 'ADMIN') {
-      throw new ForbiddenError('Only an administrator can cancel an issued and confirmed sale');
-    }
+      // Only ADMIN can cancel a CONFIRMED sale!
+      if (sale.saleStatus === 'CONFIRMED' && userRole !== 'ADMIN') {
+        throw new ForbiddenError('Only an administrator can cancel an issued and confirmed sale');
+      }
 
-    const cancelledAt = new Date();
+      const priorSaleStatus = sale.saleStatus;
+      const cancelledAt = new Date();
 
-    if (sale.saleStatus === 'RESERVED') {
-      // Revert vehicle to IN_STOCK safely
-      await VehicleInventory.findByIdAndUpdate(sale.vehicleInventoryId, {
-        currentStatus: 'IN_STOCK',
-        updatedBy: new mongoose.Types.ObjectId(userId),
+      const cancelledSale = await Sale.findOneAndUpdate(
+        { _id: sale._id, saleStatus: priorSaleStatus },
+        {
+          $set: {
+            saleStatus: 'CANCELLED',
+            cancellationReason: input.cancellationReason,
+            cancelledAt,
+            cancelledBy: new mongoose.Types.ObjectId(userId),
+            updatedBy: new mongoose.Types.ObjectId(userId),
+          },
+        },
+        { new: true, session: session || undefined },
+      );
+
+      if (!cancelledSale) {
+        throw new ConflictError('Sale status changed concurrently and could not be cancelled.');
+      }
+
+      if (priorSaleStatus === 'RESERVED') {
+        // Revert vehicle to IN_STOCK safely inside transaction
+        await VehicleInventory.findOneAndUpdate(
+          { _id: cancelledSale.vehicleInventoryId, currentStatus: 'RESERVED' },
+          {
+            currentStatus: 'IN_STOCK',
+            updatedBy: new mongoose.Types.ObjectId(userId),
+          },
+          { session: session || undefined },
+        );
+
+        await StockMovement.create(
+          [
+            {
+              vehicleInventoryId: cancelledSale.vehicleInventoryId,
+              previousStatus: 'RESERVED',
+              newStatus: 'IN_STOCK',
+              reason: `Reservation released due to sale cancellation (${cancelledSale.saleCode}): ${input.cancellationReason}`,
+              changedBy: new mongoose.Types.ObjectId(userId),
+              timestamp: cancelledAt,
+            },
+          ],
+          { session: session || undefined },
+        );
+      }
+
+      await AuditService.record({
+        action: 'SALE_CANCEL',
+        performedByUserId: userId,
+        targetEntity: 'Sale',
+        targetEntityId: cancelledSale._id.toString(),
+        metadata: {
+          saleCode: cancelledSale.saleCode,
+          reason: input.cancellationReason,
+        },
       });
 
-      await StockMovement.create({
-        vehicleInventoryId: sale.vehicleInventoryId,
-        previousStatus: 'RESERVED',
-        newStatus: 'IN_STOCK',
-        reason: `Reservation released due to sale cancellation (${sale.saleCode}): ${input.cancellationReason}`,
-        changedBy: new mongoose.Types.ObjectId(userId),
-        timestamp: cancelledAt,
-      });
-    }
-
-    sale.saleStatus = 'CANCELLED';
-    sale.cancellationReason = input.cancellationReason;
-    sale.cancelledAt = cancelledAt;
-    sale.cancelledBy = new mongoose.Types.ObjectId(userId);
-    sale.updatedBy = new mongoose.Types.ObjectId(userId);
-
-    await sale.save();
-
-    await AuditService.record({
-      action: 'SALE_CANCEL',
-      performedByUserId: userId,
-      targetEntity: 'Sale',
-      targetEntityId: sale._id.toString(),
-      metadata: {
-        saleCode: sale.saleCode,
-        reason: input.cancellationReason,
-      },
+      return cancelledSale.toDetail();
     });
-
-    return sale.toDetail();
   }
 
   public static async checkAndReleaseExpiredReservations(): Promise<{ releasedCount: number }> {

@@ -11,7 +11,7 @@ import { Payment } from '../models/payment.model.js';
 import { FinancialAudit } from '../models/financialAudit.model.js';
 import { AuditLog } from '../models/auditLog.model.js';
 import { PasswordService } from '../services/password.service.js';
-import { TokenService } from '../services/token.service.js';
+import { issueTestAccessToken } from './helpers/issueTestToken.js';
 
 describe('Module 06D: Financial Audit Trail, Dashboard, Filters & Export Integration Tests', () => {
   const app = createApp();
@@ -68,21 +68,21 @@ describe('Module 06D: Financial Audit Trail, Dashboard, Filters & Export Integra
       status: 'ACTIVE',
     });
 
-    adminToken = TokenService.generateAccessToken({
+    adminToken = await issueTestAccessToken({
       userId: adminUser._id.toString(),
       role: 'ADMIN',
       tokenFamilyId: 'finaudit-admin',
       branch: 'Sultanpur Central',
     });
 
-    managerToken = TokenService.generateAccessToken({
+    managerToken = await issueTestAccessToken({
       userId: managerUser._id.toString(),
       role: 'MANAGER',
       tokenFamilyId: 'finaudit-manager',
       branch: 'Sultanpur Central',
     });
 
-    staffToken = TokenService.generateAccessToken({
+    staffToken = await issueTestAccessToken({
       userId: staffUser._id.toString(),
       role: 'STAFF',
       tokenFamilyId: 'finaudit-staff',

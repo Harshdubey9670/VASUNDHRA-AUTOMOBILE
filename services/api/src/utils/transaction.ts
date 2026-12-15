@@ -1,8 +1,10 @@
 import mongoose from 'mongoose';
+import { isProduction } from '../config/env.js';
 
 /**
  * Executes a function within a MongoDB session/transaction when replica set is active.
- * Gracefully executes standalone without replica set in development/unit tests.
+ * In development/test, falls back gracefully if running against standalone mongod.
+ * In production, fails fast rather than silently bypassing multi-document transactions.
  */
 export async function withTransaction<T>(
   work: (session?: mongoose.ClientSession) => Promise<T>,
@@ -10,7 +12,10 @@ export async function withTransaction<T>(
   let session: mongoose.ClientSession | undefined;
   try {
     session = await mongoose.startSession();
-  } catch {
+  } catch (startErr) {
+    if (isProduction) {
+      throw startErr;
+    }
     return await work();
   }
 
@@ -22,12 +27,13 @@ export async function withTransaction<T>(
       });
       return result!;
     } catch (txErr) {
-      if (
+      const isStandaloneError =
         txErr instanceof Error &&
         txErr.message.includes(
           'Transaction numbers are only allowed on a replica set member or mongos',
-        )
-      ) {
+        );
+
+      if (isStandaloneError && !isProduction) {
         return await work();
       }
       throw txErr;

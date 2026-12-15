@@ -103,6 +103,7 @@ export interface SaleSummary {
   grandTotal: number;
   amountPaidAtSale: number;
   balanceAmount: number;
+  waivedAmount?: number;
   paymentStatus: PaymentStatus;
   paymentMode: PaymentMode;
   createdAt: string;

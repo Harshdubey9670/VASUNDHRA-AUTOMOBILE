@@ -10,7 +10,7 @@ import { VehicleDocument } from '../models/vehicleDocument.model.js';
 import { VaultDocument } from '../models/vaultDocument.model.js';
 import { AuditLog } from '../models/auditLog.model.js';
 import { PasswordService } from '../services/password.service.js';
-import { TokenService } from '../services/token.service.js';
+import { issueTestAccessToken } from './helpers/issueTestToken.js';
 import { storageService } from '../storage/s3Storage.js';
 
 const PDF_MAGIC = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF');
@@ -75,21 +75,21 @@ describe('Module 06B: Centralized Document Vault Integration Tests', () => {
       status: 'ACTIVE',
     });
 
-    adminToken = TokenService.generateAccessToken({
+    adminToken = await issueTestAccessToken({
       userId: adminUser._id.toString(),
       role: 'ADMIN',
       tokenFamilyId: 'vault-admin',
       branch: 'Sultanpur Central',
     });
 
-    managerToken = TokenService.generateAccessToken({
+    managerToken = await issueTestAccessToken({
       userId: managerUser._id.toString(),
       role: 'MANAGER',
       tokenFamilyId: 'vault-manager',
       branch: 'Sultanpur Central',
     });
 
-    staffToken = TokenService.generateAccessToken({
+    staffToken = await issueTestAccessToken({
       userId: staffUser._id.toString(),
       role: 'STAFF',
       tokenFamilyId: 'vault-staff',

@@ -230,10 +230,18 @@
 
 ## Automated Test Results
 
-### Summary: 25 Vitest Suites (199 Tests Passed) + 1 Playwright E2E Suite (3 End-to-End Chrome Workflows Passed) — 100% Pass Rate
+### Summary: 26 Vitest Suites (206 Tests Passed) + 1 Playwright E2E Suite (3 End-to-End Chrome Workflows Passed) — 100% Pass Rate
 
-#### Backend API Suite (`services/api`) — 137 Tests Passed:
+#### Backend API Suite (`services/api`) — 144 Tests Passed:
 
+- `src/tests/securityIntegrityPatch.test.ts` (7 tests passed — Phase 07A):
+  - **CRITICAL-01**: Production `envSchema` enforces explicit non-default ≥ 32-char secrets (`JWT_SECRET`, `REFRESH_TOKEN_SECRET`, `COOKIE_SECRET`, `OWNER_BOOTSTRAP_SECRET`) and rejects open `TRUST_PROXY=true`.
+  - **CRITICAL-02**: `authenticate()` validates active unrevoked `Session` family in MongoDB; rejects tokens immediately after logout, session revocation, token reuse termination, expiry, or DB outage.
+  - **CRITICAL-03**: `PaymentService.collectPayment()` strictly isolates `targetInstallmentIds` by `installmentPlanId`, `saleId`, `customerId`, non-PAID/WAIVED status, and rejects duplicates without partial mutations.
+  - **HIGH-01**: `InstallmentService.restructurePlan()` preserves `SUM(Installment.remainingAmount) === plan.outstandingAmount` without double-counting retained partial installments.
+  - **HIGH-02**: `InstallmentService.waiveInstallment()` reconciles parent `Sale.balanceAmount`, `Sale.waivedAmount`, and `Sale.paymentStatus` transactionally without inflating cash `amountPaidAtSale`.
+  - **HIGH-03 & HIGH-04**: Transactional `SalesService` concurrency guards (`reserveVehicleForSale`, `confirmSale`, `cancelSale`) + atomic MongoDB `Counter` IST sequence allocation (`PAY`, `RCPT`, `PLAN`, `INV`, `SALE`).
+  - **HIGH-07**: Explicit `TRUST_PROXY` proxy resolution and env-wired `LOGIN_RATE_LIMIT_MAX` / `RATE_LIMIT_MAX_REQUESTS` enforcement.
 - `src/tests/financialAudit.test.ts` (6 tests passed — Module 06D):
   - Enforces ADMIN-only `finance:audit:read` authorization across `/audit/financial`, `/audit/financial/dashboard`, `/audit/financial/export`, and `/audit/financial/:id` (401 unauthenticated, 403 STAFF & MANAGER).
   - Query/date validation (rejects invalid IDs, inverted ranges, >366-day ranges, export >2000 limit) and clean empty-dataset aggregation.
@@ -460,3 +468,5 @@
 - [x] **Module 04**: Sales Management, Vehicle Assignment & GST Invoicing (Completed & Verified).
 - [x] **Module 05**: Financing, Down Payments, EMI/Installments & Payment Receipts (Completed & Verified).
 - [x] **Module 06**: Encrypted Document Vault & Dealership Audit Logs (**Completed & Verified**: Phase 06A S3 Hardening, Phase 06B Document Vault, Phase 06C Security Audit Dashboard, Phase 06D Financial Audit Trail).
+- [x] **Phase 07A**: Critical Security & Financial Integrity Patch Sprint (**Completed & Verified**: CRITICAL-01..03, HIGH-01..04, HIGH-07 resolved & regression-tested).
+- [ ] **Phase 07B**: Production Automation & Infrastructure Readiness (Automated IST cron scheduler, SMTP/SES email adapter, S3/Atlas live backup drills).

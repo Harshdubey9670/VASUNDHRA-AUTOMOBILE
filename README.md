@@ -331,7 +331,7 @@ npm run build
 # 4. Initialize Dealership Owner
 npm run bootstrap:owner
 
-# 5. Run Automated Verification Tests (199 Vitest tests across 25 suites)
+# 5. Run Automated Verification Tests (206 Vitest tests across 26 suites)
 npm test
 
 # 6. Run Real Browser E2E Suite (Playwright Chrome)
@@ -352,3 +352,5 @@ npm run dev
 - [x] **Module 04: Sales Invoicing & Tax Calculation** (Complete & Verified)
 - [x] **Module 05: Financing, Down Payments & Installments (EMI)** (Complete & Verified)
 - [x] **Module 06: Encrypted Document Vault & Audit Logs** (Complete & Verified — Phases 06A–06D)
+- [x] **Phase 07A: Security & Financial Integrity Patch Sprint** (Complete & Verified — Production secrets, Session revocation, Payment isolation, Waiver/Restructure reconciliation, Transactional sales, Atomic IST counters, Proxy/Rate limits)
+- [ ] **Phase 07B: Production Ops & External Provider Cutover** (Live S3/R2 bucket, SMTP/SES email, Automated IST cron runner & Atlas backup drill)

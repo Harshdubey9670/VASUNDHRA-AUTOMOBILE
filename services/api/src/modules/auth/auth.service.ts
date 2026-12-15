@@ -299,10 +299,15 @@ export class AuthService {
   ): Promise<void> {
     if (rawRefreshToken) {
       const tokenHash = TokenService.hashToken(rawRefreshToken);
-      await Session.updateOne(
-        { refreshTokenHash: tokenHash, revokedAt: null },
-        { $set: { revokedAt: new Date() } },
-      );
+      const matched = await Session.findOne({ refreshTokenHash: tokenHash })
+        .select('tokenFamilyId userId')
+        .lean();
+      if (matched) {
+        await Session.updateMany(
+          { tokenFamilyId: matched.tokenFamilyId, revokedAt: null },
+          { $set: { revokedAt: new Date() } },
+        );
+      }
     }
 
     if (tokenFamilyId) {
@@ -505,8 +510,11 @@ export class AuthService {
       throw new NotFoundError('Active session not found.');
     }
 
-    session.revokedAt = new Date();
-    await session.save();
+    // Revoke the entire token family immediately so existing access tokens cannot outlive revocation
+    await Session.updateMany(
+      { userId: userId, tokenFamilyId: session.tokenFamilyId, revokedAt: null },
+      { $set: { revokedAt: new Date() } },
+    );
 
     await AuditService.record({
       action: 'AUTH_SESSION_REVOKED',

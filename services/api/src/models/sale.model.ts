@@ -46,6 +46,7 @@ export interface ISale extends Document {
   downPaymentAmount: number;
   amountPaidAtSale: number;
   balanceAmount: number;
+  waivedAmount: number;
   paymentStatus: PaymentStatus;
   paymentMode: PaymentMode;
   paymentReference?: string;
@@ -250,6 +251,7 @@ const saleSchema = new Schema<ISale>(
     downPaymentAmount: { type: Number, default: 0, min: 0 },
     amountPaidAtSale: { type: Number, default: 0, min: 0 },
     balanceAmount: { type: Number, default: 0, min: 0 },
+    waivedAmount: { type: Number, default: 0, min: 0 },
     paymentStatus: {
       type: String,
       enum: ['UNPAID', 'PARTIALLY_PAID', 'PAID'],
@@ -324,6 +326,7 @@ saleSchema.methods.toSummary = function (): SaleSummary {
     grandTotal: this.grandTotal,
     amountPaidAtSale: this.amountPaidAtSale,
     balanceAmount: this.balanceAmount,
+    waivedAmount: this.waivedAmount || 0,
     paymentStatus: this.paymentStatus,
     paymentMode: this.paymentMode,
     createdAt: this.createdAt.toISOString(),

@@ -10,7 +10,7 @@ import { StockMovement } from '../models/stockMovement.model.js';
 import { Sale } from '../models/sale.model.js';
 import { TaxRule } from '../models/taxRule.model.js';
 import { PasswordService } from '../services/password.service.js';
-import { TokenService } from '../services/token.service.js';
+import { issueTestAccessToken } from './helpers/issueTestToken.js';
 import { TaxService } from '../modules/sales/tax.service.js';
 
 describe('Module 04: Sales Management, Vehicle Assignment & GST Invoicing Integration Tests', () => {
@@ -72,21 +72,21 @@ describe('Module 04: Sales Management, Vehicle Assignment & GST Invoicing Integr
       status: 'ACTIVE',
     });
 
-    adminToken = TokenService.generateAccessToken({
+    adminToken = await issueTestAccessToken({
       userId: adminUser._id.toString(),
       role: 'ADMIN',
       tokenFamilyId: 'family-admin',
       branch: 'Sultanpur Central',
     });
 
-    managerToken = TokenService.generateAccessToken({
+    managerToken = await issueTestAccessToken({
       userId: managerUser._id.toString(),
       role: 'MANAGER',
       tokenFamilyId: 'family-manager',
       branch: 'Sultanpur Central',
     });
 
-    staffToken = TokenService.generateAccessToken({
+    staffToken = await issueTestAccessToken({
       userId: staffUser._id.toString(),
       role: 'STAFF',
       tokenFamilyId: 'family-staff',

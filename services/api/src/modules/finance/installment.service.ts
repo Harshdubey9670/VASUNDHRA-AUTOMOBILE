@@ -5,6 +5,7 @@ import { Sale } from '../../models/sale.model.js';
 import { Customer } from '../../models/customer.model.js';
 import { FinancialAudit } from '../../models/financialAudit.model.js';
 import { withTransaction } from '../../utils/transaction.js';
+import { allocateNextSequenceCode } from '../../utils/sequenceGenerator.js';
 import { BadRequestError, NotFoundError, ConflictError } from '../../utils/apiError.js';
 import { logger } from '../../utils/logger.js';
 import type {
@@ -51,26 +52,10 @@ export function addPeriodsToDate(
 
 export class InstallmentService {
   /**
-   * Generates a unique collision-resistant plan code PLAN-YYYYMMDD-XXXX
+   * Generates a unique collision-resistant plan code PLAN-YYYYMMDD-XXXX in Asia/Kolkata IST.
    */
   public static async generatePlanCode(): Promise<string> {
-    const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-    const prefix = `PLAN-${dateStr}-`;
-
-    const lastPlan = await InstallmentPlan.findOne({
-      planCode: { $regex: `^${prefix}` },
-    })
-      .sort({ planCode: -1 })
-      .lean();
-
-    let seq = 1;
-    if (lastPlan && lastPlan.planCode) {
-      const parts = lastPlan.planCode.split('-');
-      const lastSeq = parseInt(parts[parts.length - 1] || '0', 10);
-      if (!isNaN(lastSeq)) seq = lastSeq + 1;
-    }
-
-    return `${prefix}${String(seq).padStart(4, '0')}`;
+    return allocateNextSequenceCode('PLAN');
   }
 
   /**
@@ -363,7 +348,7 @@ export class InstallmentService {
       const newFrequency = input.newInstallmentFrequency || plan.installmentFrequency;
       const newFirstDate = input.newFirstDueDate ? new Date(input.newFirstDueDate) : new Date();
 
-      // Delete unpaid/upcoming/overdue installments that have zero payments
+      // Delete only installments with zero amountPaid; retain PAID, WAIVED, and PARTIALLY_PAID history
       await Installment.deleteMany(
         {
           installmentPlanId: plan._id,
@@ -372,20 +357,33 @@ export class InstallmentService {
         { session: session || undefined },
       );
 
-      // Remaining outstanding balance to re-amortize
-      const remainingPrincipal = plan.outstandingAmount;
+      // Account accurately for retained installments so partial balances are NEVER double-counted
+      const retainedInstallments = await Installment.find({
+        installmentPlanId: plan._id,
+      })
+        .sort({ installmentNumber: 1 })
+        .session(session || null);
+
+      const retainedUnpaid = round2(
+        retainedInstallments.reduce((sum, ins) => sum + (ins.remainingAmount || 0), 0),
+      );
+      const principalToReamortize = round2(plan.outstandingAmount - retainedUnpaid);
+
+      if (principalToReamortize <= 0) {
+        throw new BadRequestError(
+          'Remaining outstanding balance is already covered by existing partially paid installments.',
+        );
+      }
+
       const { totalInterest, totalPayable, installmentAmounts } = this.calculateFinancingTerms(
-        remainingPrincipal,
+        principalToReamortize,
         newRate,
         newMethod,
         newCount,
         newFrequency,
       );
 
-      // Get count of existing paid installments to resume sequence
-      const paidCount = await Installment.countDocuments({
-        installmentPlanId: plan._id,
-      }).session(session || null);
+      const retainedCount = retainedInstallments.length;
 
       const newInstallments = [];
       for (let i = 0; i < newCount; i++) {
@@ -397,7 +395,7 @@ export class InstallmentService {
           installmentPlanId: plan._id,
           saleId: plan.saleId,
           customerId: plan.customerId,
-          installmentNumber: paidCount + i + 1,
+          installmentNumber: retainedCount + i + 1,
           dueDate,
           principalDue: principal,
           interestDue: interest,
@@ -410,22 +408,24 @@ export class InstallmentService {
 
       await Installment.insertMany(newInstallments, { session: session || undefined });
 
+      const updatedOutstanding = round2(retainedUnpaid + totalPayable);
       const newTerms = {
-        principalAmount: remainingPrincipal,
+        principalAmount: principalToReamortize,
+        retainedUnpaidAmount: retainedUnpaid,
         interestRateAnnualPercent: newRate,
         interestMethod: newMethod,
         installmentCount: newCount,
         installmentFrequency: newFrequency,
-        outstandingAmount: totalPayable,
+        outstandingAmount: updatedOutstanding,
       };
 
       plan.interestRateAnnualPercent = newRate;
       plan.interestMethod = newMethod;
-      plan.installmentCount = paidCount + newCount;
+      plan.installmentCount = retainedCount + newCount;
       plan.installmentFrequency = newFrequency;
-      plan.totalPayableAmount = round2(plan.amountCollected + totalPayable);
+      plan.totalPayableAmount = round2(plan.amountCollected + updatedOutstanding);
       plan.totalInterestAmount = round2(plan.totalInterestAmount + totalInterest);
-      plan.outstandingAmount = totalPayable;
+      plan.outstandingAmount = updatedOutstanding;
       plan.planStatus = 'ACTIVE';
       plan.updatedBy = new mongoose.Types.ObjectId(userId);
       plan.restructureHistory.push({
@@ -480,7 +480,12 @@ export class InstallmentService {
         );
       }
 
-      const waivedAmount = installment.remainingAmount;
+      const previousStatus = installment.installmentStatus;
+      const waivedAmount = round2(installment.remainingAmount);
+      if (waivedAmount <= 0) {
+        throw new BadRequestError('Installment has no remaining balance to waive');
+      }
+
       installment.installmentStatus = 'WAIVED';
       installment.remainingAmount = 0;
       installment.waiverReason = waiverReason;
@@ -492,12 +497,46 @@ export class InstallmentService {
       const plan = await InstallmentPlan.findById(installment.installmentPlanId).session(
         session || null,
       );
+      const prevPlanOutstanding = plan ? plan.outstandingAmount : 0;
+      const prevPlanStatus = plan ? plan.planStatus : undefined;
       if (plan) {
         plan.outstandingAmount = Math.max(0, round2(plan.outstandingAmount - waivedAmount));
         if (plan.outstandingAmount === 0) {
           plan.planStatus = 'COMPLETED';
         }
         await plan.save({ session: session || undefined });
+      }
+
+      // Reconcile parent Sale without inflating cash amountPaidAtSale
+      const sale = await Sale.findById(installment.saleId).session(session || null);
+      let prevSaleBalance: number | undefined;
+      let nextSaleBalance: number | undefined;
+      let prevSalePaymentStatus: string | undefined;
+      let nextSalePaymentStatus: string | undefined;
+      let waivedPrincipalCredit = 0;
+
+      if (sale) {
+        prevSaleBalance = sale.balanceAmount;
+        prevSalePaymentStatus = sale.paymentStatus;
+        const principalAlreadyPaid = Math.min(installment.principalDue, installment.amountPaid);
+        const unpaidPrincipalOnInst = Math.max(
+          0,
+          round2(installment.principalDue - principalAlreadyPaid),
+        );
+        waivedPrincipalCredit = Math.min(prevSaleBalance, unpaidPrincipalOnInst);
+        if (plan && plan.planStatus === 'COMPLETED') {
+          waivedPrincipalCredit = prevSaleBalance;
+        }
+        sale.balanceAmount = Math.max(0, round2(prevSaleBalance - waivedPrincipalCredit));
+        sale.waivedAmount = round2((sale.waivedAmount || 0) + waivedPrincipalCredit);
+        if (sale.balanceAmount === 0) {
+          sale.paymentStatus = 'PAID';
+        } else if (sale.amountPaidAtSale > 0 || sale.waivedAmount > 0) {
+          sale.paymentStatus = 'PARTIALLY_PAID';
+        }
+        nextSaleBalance = sale.balanceAmount;
+        nextSalePaymentStatus = sale.paymentStatus;
+        await sale.save({ session: session || undefined });
       }
 
       await FinancialAudit.create(
@@ -510,9 +549,22 @@ export class InstallmentService {
             customerId: installment.customerId,
             previousValues: {
               remainingAmount: waivedAmount,
-              status: installment.installmentStatus,
+              status: previousStatus,
+              planOutstandingAmount: prevPlanOutstanding,
+              planStatus: prevPlanStatus,
+              ...(prevSaleBalance !== undefined ? { saleBalanceAmount: prevSaleBalance } : {}),
+              ...(prevSalePaymentStatus ? { salePaymentStatus: prevSalePaymentStatus } : {}),
             },
-            newValues: { remainingAmount: 0, status: 'WAIVED' },
+            newValues: {
+              remainingAmount: 0,
+              status: 'WAIVED',
+              waivedPrincipalCredit,
+              ...(plan
+                ? { planOutstandingAmount: plan.outstandingAmount, planStatus: plan.planStatus }
+                : {}),
+              ...(nextSaleBalance !== undefined ? { saleBalanceAmount: nextSaleBalance } : {}),
+              ...(nextSalePaymentStatus ? { salePaymentStatus: nextSalePaymentStatus } : {}),
+            },
             reason: waiverReason,
             performedBy: new mongoose.Types.ObjectId(userId),
             timestamp: new Date(),

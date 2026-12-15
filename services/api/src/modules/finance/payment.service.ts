@@ -2,11 +2,12 @@ import mongoose from 'mongoose';
 import { Payment } from '../../models/payment.model.js';
 import { PaymentAllocation } from '../../models/paymentAllocation.model.js';
 import { InstallmentPlan } from '../../models/installmentPlan.model.js';
-import { Installment } from '../../models/installment.model.js';
+import { Installment, type IInstallment } from '../../models/installment.model.js';
 import { Sale } from '../../models/sale.model.js';
 import { Customer } from '../../models/customer.model.js';
 import { FinancialAudit } from '../../models/financialAudit.model.js';
 import { withTransaction } from '../../utils/transaction.js';
+import { allocateNextSequenceCode } from '../../utils/sequenceGenerator.js';
 import { round2 } from './installment.service.js';
 import { BadRequestError, NotFoundError } from '../../utils/apiError.js';
 import { logger } from '../../utils/logger.js';
@@ -21,49 +22,17 @@ import type { PaymentCreateInput, PaymentQueryInput } from '@autodesk/validation
 
 export class PaymentService {
   /**
-   * Generates a unique collision-resistant payment code PAY-YYYYMMDD-XXXX
+   * Generates a unique collision-resistant payment code PAY-YYYYMMDD-XXXX in Asia/Kolkata IST.
    */
   public static async generatePaymentCode(): Promise<string> {
-    const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-    const prefix = `PAY-${dateStr}-`;
-
-    const lastPayment = await Payment.findOne({
-      paymentCode: { $regex: `^${prefix}` },
-    })
-      .sort({ paymentCode: -1 })
-      .lean();
-
-    let seq = 1;
-    if (lastPayment && lastPayment.paymentCode) {
-      const parts = lastPayment.paymentCode.split('-');
-      const lastSeq = parseInt(parts[parts.length - 1] || '0', 10);
-      if (!isNaN(lastSeq)) seq = lastSeq + 1;
-    }
-
-    return `${prefix}${String(seq).padStart(4, '0')}`;
+    return allocateNextSequenceCode('PAY');
   }
 
   /**
-   * Generates a unique collision-resistant receipt number RCPT-YYYYMMDD-XXXX
+   * Generates a unique collision-resistant receipt number RCPT-YYYYMMDD-XXXX in Asia/Kolkata IST.
    */
   public static async generateReceiptNumber(): Promise<string> {
-    const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-    const prefix = `RCPT-${dateStr}-`;
-
-    const lastReceipt = await Payment.findOne({
-      receiptNumber: { $regex: `^${prefix}` },
-    })
-      .sort({ receiptNumber: -1 })
-      .lean();
-
-    let seq = 1;
-    if (lastReceipt && lastReceipt.receiptNumber) {
-      const parts = lastReceipt.receiptNumber.split('-');
-      const lastSeq = parseInt(parts[parts.length - 1] || '0', 10);
-      if (!isNaN(lastSeq)) seq = lastSeq + 1;
-    }
-
-    return `${prefix}${String(seq).padStart(4, '0')}`;
+    return allocateNextSequenceCode('RCPT');
   }
 
   /**
@@ -113,6 +82,17 @@ export class PaymentService {
         throw new BadRequestError('This sale and its financing plan have already been fully paid.');
       }
 
+      if (input.targetInstallmentIds && input.targetInstallmentIds.length > 0) {
+        if (!plan || plan.planStatus === 'DRAFT') {
+          throw new BadRequestError(
+            'Target installment IDs require an active or overdue financing plan for this sale.',
+          );
+        }
+        if (new Set(input.targetInstallmentIds).size !== input.targetInstallmentIds.length) {
+          throw new BadRequestError('Duplicate installment IDs are not permitted.');
+        }
+      }
+
       let remainingToAllocate = paymentAmount;
       const allocationsToInsert: Array<{
         paymentId: mongoose.Types.ObjectId;
@@ -123,29 +103,47 @@ export class PaymentService {
         allocatedBy: mongoose.Types.ObjectId;
       }> = [];
 
+      let installments: IInstallment[] = [];
+
+      if (plan && plan.planStatus !== 'DRAFT') {
+        if (input.targetInstallmentIds && input.targetInstallmentIds.length > 0) {
+          const requestedObjectIds = input.targetInstallmentIds.map(
+            (id) => new mongoose.Types.ObjectId(id),
+          );
+          installments = await Installment.find({
+            _id: { $in: requestedObjectIds },
+            installmentPlanId: plan._id,
+            saleId: sale._id,
+            customerId,
+            remainingAmount: { $gt: 0 },
+            installmentStatus: { $nin: ['PAID', 'WAIVED'] },
+          })
+            .sort({ dueDate: 1, installmentNumber: 1 })
+            .session(session || null);
+
+          if (installments.length !== requestedObjectIds.length) {
+            throw new BadRequestError(
+              'One or more targeted installments do not belong to this financing plan/customer or are already settled/waived.',
+            );
+          }
+        } else {
+          installments = await Installment.find({
+            installmentPlanId: plan._id,
+            saleId: sale._id,
+            customerId,
+            remainingAmount: { $gt: 0 },
+            installmentStatus: { $nin: ['PAID', 'WAIVED'] },
+          })
+            .sort({ dueDate: 1, installmentNumber: 1 })
+            .session(session || null);
+        }
+      }
+
       const paymentCode = await this.generatePaymentCode();
       const receiptNumber = await this.generateReceiptNumber();
       const paymentId = new mongoose.Types.ObjectId();
 
       if (plan && plan.planStatus !== 'DRAFT') {
-        // Find unpaid installments in chronological order (FIFO)
-        let installmentQuery: Record<string, unknown> = {
-          installmentPlanId: plan._id,
-          remainingAmount: { $gt: 0 },
-          installmentStatus: { $nin: ['PAID', 'WAIVED'] },
-        };
-
-        if (input.targetInstallmentIds && input.targetInstallmentIds.length > 0) {
-          installmentQuery = {
-            _id: { $in: input.targetInstallmentIds.map((id) => new mongoose.Types.ObjectId(id)) },
-            remainingAmount: { $gt: 0 },
-          };
-        }
-
-        const installments = await Installment.find(installmentQuery)
-          .sort({ dueDate: 1, installmentNumber: 1 })
-          .session(session || null);
-
         for (const ins of installments) {
           if (remainingToAllocate <= 0) break;
 
