@@ -9,8 +9,20 @@ import {
   archiveCustomerApi,
   downloadCustomerDocumentApi,
   deleteCustomerDocumentApi,
+  listSalesApi,
+  listFinancingPlansApi,
+  listPaymentsApi,
+  downloadInvoicePdfApi,
+  downloadPaymentReceiptPdfApi,
 } from '../../services/api';
-import type { CustomerDetail, CustomerDocumentSummary, KycStatus } from '@autodesk/shared-types';
+import type {
+  CustomerDetail,
+  CustomerDocumentSummary,
+  KycStatus,
+  SaleSummary,
+  InstallmentPlanSummary,
+  PaymentSummary,
+} from '@autodesk/shared-types';
 import { useAuth } from '../../context/AuthContext';
 import { EditCustomerModal } from './EditCustomerModal';
 import { KycReviewModal } from './KycReviewModal';
@@ -33,16 +45,28 @@ import {
   Edit,
   Archive,
   Car,
+  IndianRupee,
+  ExternalLink,
 } from 'lucide-react';
 
 interface CustomerDetailPageProps {
   customerId: string;
   onBack: () => void;
+  onSelectSale?: (saleId: string) => void;
+  onSelectPlan?: (planId: string) => void;
 }
 
-export const CustomerDetailPage: React.FC<CustomerDetailPageProps> = ({ customerId, onBack }) => {
+export const CustomerDetailPage: React.FC<CustomerDetailPageProps> = ({
+  customerId,
+  onBack,
+  onSelectSale,
+  onSelectPlan,
+}) => {
   const { user } = useAuth();
   const [customer, setCustomer] = useState<CustomerDetail | null>(null);
+  const [sales, setSales] = useState<SaleSummary[]>([]);
+  const [financingPlans, setFinancingPlans] = useState<InstallmentPlanSummary[]>([]);
+  const [payments, setPayments] = useState<PaymentSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
@@ -62,8 +86,16 @@ export const CustomerDetailPage: React.FC<CustomerDetailPageProps> = ({ customer
     try {
       setLoading(true);
       setError(null);
-      const data = await getCustomerApi(customerId);
+      const [data, salesRes, plansRes, paymentsRes] = await Promise.all([
+        getCustomerApi(customerId),
+        listSalesApi({ customerId, limit: 25 }).catch(() => ({ sales: [] })),
+        listFinancingPlansApi({ customerId, limit: 25 }).catch(() => ({ plans: [] })),
+        listPaymentsApi({ customerId, limit: 25 }).catch(() => ({ payments: [] })),
+      ]);
       setCustomer(data);
+      setSales(salesRes.sales);
+      setFinancingPlans(plansRes.plans);
+      setPayments(paymentsRes.payments);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to load customer details.');
     } finally {
@@ -541,22 +573,232 @@ export const CustomerDetailPage: React.FC<CustomerDetailPageProps> = ({ customer
         </CardContent>
       </Card>
 
-      {/* Associated Vehicle Sales Section (Module 04 Integration Placeholder) */}
+      {/* Associated Vehicle Sales, Financing & Payments Section */}
       <Card>
         <CardHeader>
-          <CardTitle>Dealership Sales & Rickshaw Purchases</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="p-6 text-center text-slate-500 dark:text-slate-400">
-            <Car className="w-8 h-8 mx-auto text-brand-500/70 mb-2" />
-            <div className="font-medium text-slate-700 dark:text-slate-300 text-sm">
-              Vehicle Sales & Installment Link
-            </div>
-            <div className="text-xs text-slate-500 max-w-md mx-auto mt-1">
-              When auto-rickshaws or e-rickshaws are invoiced to {customer.fullName} in Module 04
-              (Sales), transactions and installment plans will automatically be listed here.
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <CardTitle>Dealership Sales, Financing & Payment Ledger</CardTitle>
+            <div className="flex items-center gap-2 text-xs text-slate-500">
+              <span>{sales.length} Sales</span>
+              <span>•</span>
+              <span>{financingPlans.length} EMI Plans</span>
+              <span>•</span>
+              <span>{payments.length} Payments</span>
             </div>
           </div>
+        </CardHeader>
+        <CardContent className="space-y-6">
+          {/* Vehicle Sales */}
+          <div>
+            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2 flex items-center gap-1.5">
+              <Car className="w-3.5 h-3.5 text-brand-600" />
+              Vehicle Sales ({sales.length})
+            </h4>
+            {sales.length === 0 ? (
+              <div className="p-4 text-center text-xs text-slate-500 border border-dashed border-slate-200 dark:border-slate-800 rounded-lg">
+                No vehicle sales recorded for {customer.fullName} yet.
+              </div>
+            ) : (
+              <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-lg">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-500 uppercase border-b border-slate-200 dark:border-slate-800">
+                    <tr>
+                      <th className="px-3 py-2">Sale / Invoice</th>
+                      <th className="px-3 py-2">Vehicle</th>
+                      <th className="px-3 py-2 text-right">Grand Total</th>
+                      <th className="px-3 py-2 text-right">Paid</th>
+                      <th className="px-3 py-2 text-right">Balance</th>
+                      <th className="px-3 py-2">Status</th>
+                      <th className="px-3 py-2 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                    {sales.map((s) => (
+                      <tr key={s.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/30">
+                        <td className="px-3 py-2">
+                          <div className="font-semibold text-slate-900 dark:text-slate-100">
+                            {s.saleCode}
+                          </div>
+                          {s.invoiceNumber && (
+                            <div className="text-[11px] text-slate-500 font-mono">
+                              {s.invoiceNumber}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-3 py-2">
+                          <div className="font-medium">{s.vehicleModelName}</div>
+                          <div className="text-[11px] text-slate-500 font-mono">
+                            {s.chassisNumber}
+                          </div>
+                        </td>
+                        <td className="px-3 py-2 text-right font-semibold">
+                          ₹{s.grandTotal.toLocaleString('en-IN')}
+                        </td>
+                        <td className="px-3 py-2 text-right text-emerald-600 font-medium">
+                          ₹{s.amountPaidAtSale.toLocaleString('en-IN')}
+                        </td>
+                        <td className="px-3 py-2 text-right font-bold">
+                          ₹{s.balanceAmount.toLocaleString('en-IN')}
+                        </td>
+                        <td className="px-3 py-2">
+                          <Badge
+                            variant={
+                              s.saleStatus === 'CONFIRMED'
+                                ? 'success'
+                                : s.saleStatus === 'CANCELLED'
+                                  ? 'error'
+                                  : 'warning'
+                            }
+                            size="sm"
+                          >
+                            {s.saleStatus}
+                          </Badge>
+                        </td>
+                        <td className="px-3 py-2 text-right space-x-1.5">
+                          {onSelectSale && (
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => onSelectSale(s.id)}
+                            >
+                              <ExternalLink className="w-3 h-3 mr-1" />
+                              View
+                            </Button>
+                          )}
+                          {s.saleStatus === 'CONFIRMED' && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() =>
+                                downloadInvoicePdfApi(s.id, s.invoiceNumber || s.saleCode)
+                              }
+                              title="Download Tax Invoice PDF"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                            </Button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          {/* Financing / EMI Plans */}
+          {financingPlans.length > 0 && (
+            <div>
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2 flex items-center gap-1.5">
+                <IndianRupee className="w-3.5 h-3.5 text-emerald-600" />
+                Financing & EMI Plans ({financingPlans.length})
+              </h4>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {financingPlans.map((plan) => (
+                  <div
+                    key={plan.id}
+                    className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/20 flex items-center justify-between gap-3 text-xs"
+                  >
+                    <div>
+                      <div className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                        <span>{plan.planCode}</span>
+                        <Badge
+                          variant={
+                            plan.planStatus === 'COMPLETED'
+                              ? 'success'
+                              : plan.planStatus === 'OVERDUE'
+                                ? 'error'
+                                : 'info'
+                          }
+                          size="sm"
+                        >
+                          {plan.planStatus}
+                        </Badge>
+                      </div>
+                      <div className="text-slate-500 mt-0.5">
+                        Sale {plan.saleCode} • {plan.installmentCount} {plan.installmentFrequency}{' '}
+                        EMIs
+                      </div>
+                      <div className="text-slate-700 dark:text-slate-300 mt-1">
+                        Paid: <strong>₹{plan.amountCollected.toLocaleString('en-IN')}</strong> •
+                        Outstanding:{' '}
+                        <strong className="text-sky-600 dark:text-sky-400">
+                          ₹{plan.outstandingAmount.toLocaleString('en-IN')}
+                        </strong>
+                      </div>
+                    </div>
+                    {onSelectPlan && (
+                      <Button variant="secondary" size="sm" onClick={() => onSelectPlan(plan.id)}>
+                        Open EMI
+                      </Button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Recent Payment Receipts */}
+          {payments.length > 0 && (
+            <div>
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2 flex items-center gap-1.5">
+                <FileText className="w-3.5 h-3.5 text-sky-600" />
+                Payment Receipts ({payments.length})
+              </h4>
+              <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-lg">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-500 uppercase border-b border-slate-200 dark:border-slate-800">
+                    <tr>
+                      <th className="px-3 py-2">Receipt #</th>
+                      <th className="px-3 py-2">Date</th>
+                      <th className="px-3 py-2">Sale</th>
+                      <th className="px-3 py-2">Mode</th>
+                      <th className="px-3 py-2 text-right">Amount</th>
+                      <th className="px-3 py-2">Status</th>
+                      <th className="px-3 py-2 text-right">Receipt PDF</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                    {payments.map((p) => (
+                      <tr key={p.id}>
+                        <td className="px-3 py-2 font-mono font-semibold">{p.receiptNumber}</td>
+                        <td className="px-3 py-2">
+                          {new Date(p.paymentDate).toLocaleDateString('en-IN')}
+                        </td>
+                        <td className="px-3 py-2">{p.saleCode}</td>
+                        <td className="px-3 py-2">
+                          <Badge variant="neutral" size="sm">
+                            {p.paymentMethod}
+                          </Badge>
+                        </td>
+                        <td className="px-3 py-2 text-right font-bold">
+                          ₹{p.paymentAmount.toLocaleString('en-IN')}
+                        </td>
+                        <td className="px-3 py-2">
+                          <Badge
+                            variant={p.paymentStatus === 'REVERSED' ? 'error' : 'success'}
+                            size="sm"
+                          >
+                            {p.paymentStatus}
+                          </Badge>
+                        </td>
+                        <td className="px-3 py-2 text-right">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => downloadPaymentReceiptPdfApi(p.id, p.receiptNumber)}
+                            title="Download Payment Receipt PDF"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
         </CardContent>
       </Card>
 

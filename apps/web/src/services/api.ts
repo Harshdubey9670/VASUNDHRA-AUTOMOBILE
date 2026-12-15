@@ -99,36 +99,159 @@ function getCsrfTokenFromCookie(): string | null {
   return match && match[2] ? decodeURIComponent(match[2]) : null;
 }
 
-export async function apiFetch<T>(
-  endpoint: string,
-  options: RequestInit = {},
-): Promise<{ data: T; meta?: Record<string, unknown> }> {
-  const url =
-    endpoint.startsWith('http') || endpoint.startsWith('/health')
-      ? endpoint
-      : `${API_BASE_URL}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
+// In-memory token store (never stored in localStorage/sessionStorage)
+let inMemoryAccessToken: string | null = null;
+let inMemoryCsrfToken: string | null = null;
+let activeSessionEstablished = false;
+let sessionExpiredHandler: (() => void) | null = null;
 
+interface RefreshPayload {
+  user: UserSummary;
+  accessToken: string;
+  csrfToken: string;
+}
+
+let refreshInFlightPromise: Promise<RefreshPayload | null> | null = null;
+
+const NON_REFRESHABLE_ENDPOINTS = [
+  '/auth/login',
+  '/auth/refresh',
+  '/auth/logout',
+  '/auth/forgot-password',
+  '/auth/reset-password',
+  '/auth/setup/first-owner',
+  '/health',
+];
+
+export function setInMemoryAuthTokens(accessToken: string | null, csrfToken?: string | null): void {
+  inMemoryAccessToken = accessToken;
+  if (csrfToken !== undefined) {
+    inMemoryCsrfToken = csrfToken;
+  }
+  activeSessionEstablished = Boolean(accessToken);
+}
+
+export function clearInMemoryAuthTokens(): void {
+  inMemoryAccessToken = null;
+  inMemoryCsrfToken = null;
+  activeSessionEstablished = false;
+}
+
+export function registerSessionExpiredHandler(handler: (() => void) | null): void {
+  sessionExpiredHandler = handler;
+}
+
+function shouldAttemptRefresh(endpoint: string): boolean {
+  const normalized = endpoint.split('?')[0] || '';
+  return !NON_REFRESHABLE_ENDPOINTS.some(
+    (skip) => normalized === skip || normalized.startsWith(`${skip}/`),
+  );
+}
+
+function resolveRequestUrl(endpoint: string): string {
+  return endpoint.startsWith('http') || endpoint.startsWith('/health')
+    ? endpoint
+    : `${API_BASE_URL}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
+}
+
+function buildRequestHeaders(options: RequestInit, accept: string): Headers {
   const headers = new Headers(options.headers || {});
-  headers.set('Accept', 'application/json');
+  if (!headers.has('Accept')) {
+    headers.set('Accept', accept);
+  }
 
   if (options.body && typeof options.body === 'string' && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
 
+  // Always prefer fresh in-memory bearer token when available (cookies still accompany via credentials: 'include')
+  if (inMemoryAccessToken && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${inMemoryAccessToken}`);
+  }
+
   // Auto-inject CSRF token for state-changing browser requests
   const method = (options.method || 'GET').toUpperCase();
   if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
-    const csrfToken = getCsrfTokenFromCookie();
+    const csrfToken = getCsrfTokenFromCookie() || inMemoryCsrfToken;
     if (csrfToken && !headers.has('X-CSRF-Token')) {
       headers.set('X-CSRF-Token', csrfToken);
     }
   }
+
+  return headers;
+}
+
+/**
+ * Single-flight deduplicated token refresh to prevent concurrent refresh-token reuse detection.
+ */
+export async function refreshSessionSingleFlight(): Promise<RefreshPayload | null> {
+  if (refreshInFlightPromise) {
+    return refreshInFlightPromise;
+  }
+
+  refreshInFlightPromise = (async () => {
+    try {
+      const response = await fetch(resolveRequestUrl('/auth/refresh'), {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          Accept: 'application/json',
+        },
+      });
+
+      if (!response.ok) {
+        clearInMemoryAuthTokens();
+        return null;
+      }
+
+      const json = (await response.json()) as ApiResponse<RefreshPayload>;
+      if (!json.success || !json.data?.accessToken) {
+        clearInMemoryAuthTokens();
+        return null;
+      }
+
+      setInMemoryAuthTokens(json.data.accessToken, json.data.csrfToken);
+      return json.data;
+    } catch {
+      clearInMemoryAuthTokens();
+      return null;
+    } finally {
+      refreshInFlightPromise = null;
+    }
+  })();
+
+  return refreshInFlightPromise;
+}
+
+export async function apiFetch<T>(
+  endpoint: string,
+  options: RequestInit = {},
+  _isRetry = false,
+): Promise<{ data: T; meta?: Record<string, unknown> }> {
+  const url = resolveRequestUrl(endpoint);
+  const headers = buildRequestHeaders(options, 'application/json');
 
   const response = await fetch(url, {
     ...options,
     headers,
     credentials: 'include', // Transports HttpOnly auth cookies securely
   });
+
+  if (response.status === 401 && !_isRetry && shouldAttemptRefresh(endpoint)) {
+    const wasActive = activeSessionEstablished;
+    const refreshed = await refreshSessionSingleFlight();
+    if (refreshed) {
+      // Rebuild options without stale Authorization/X-CSRF-Token headers
+      const retryHeaders = new Headers(options.headers || {});
+      retryHeaders.delete('Authorization');
+      retryHeaders.delete('X-CSRF-Token');
+      return apiFetch<T>(endpoint, { ...options, headers: retryHeaders }, true);
+    }
+
+    if (wasActive && sessionExpiredHandler) {
+      sessionExpiredHandler();
+    }
+  }
 
   let json: ApiResponse<T>;
   try {
@@ -148,6 +271,57 @@ export async function apiFetch<T>(
   return { data: json.data, meta: json.meta };
 }
 
+async function authenticatedBlobFetch(endpoint: string, _isRetry = false): Promise<Blob> {
+  const url = resolveRequestUrl(endpoint);
+  const headers = buildRequestHeaders(
+    { method: 'GET' },
+    'application/pdf, application/octet-stream',
+  );
+
+  const response = await fetch(url, {
+    method: 'GET',
+    headers,
+    credentials: 'include',
+  });
+
+  if (response.status === 401 && !_isRetry && shouldAttemptRefresh(endpoint)) {
+    const wasActive = activeSessionEstablished;
+    const refreshed = await refreshSessionSingleFlight();
+    if (refreshed) {
+      return authenticatedBlobFetch(endpoint, true);
+    }
+    if (wasActive && sessionExpiredHandler) {
+      sessionExpiredHandler();
+    }
+  }
+
+  if (!response.ok) {
+    let message = `Failed to download file (HTTP ${response.status})`;
+    try {
+      const errJson = (await response.json()) as ApiResponse<unknown>;
+      if (!errJson.success && errJson.error?.message) {
+        message = errJson.error.message;
+      }
+    } catch {
+      // Non-JSON error body
+    }
+    throw new ApiError(message, response.status === 401 ? 'UNAUTHORIZED' : 'DOWNLOAD_ERROR');
+  }
+
+  return response.blob();
+}
+
+function triggerBrowserDownload(blob: Blob, fileName: string): void {
+  const downloadUrl = window.URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = downloadUrl;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.URL.revokeObjectURL(downloadUrl);
+}
+
 // Health Probes
 export async function fetchHealth(): Promise<HealthCheckResponse> {
   const res = await apiFetch<HealthCheckResponse>('/health');
@@ -165,6 +339,7 @@ export async function loginApi(
       body: JSON.stringify(input),
     },
   );
+  setInMemoryAuthTokens(res.data.accessToken, res.data.csrfToken);
   return res.data;
 }
 
@@ -173,21 +348,24 @@ export async function refreshApi(): Promise<{
   accessToken: string;
   csrfToken: string;
 }> {
-  const res = await apiFetch<{ user: UserSummary; accessToken: string; csrfToken: string }>(
-    '/auth/refresh',
-    {
-      method: 'POST',
-    },
-  );
-  return res.data;
+  const payload = await refreshSessionSingleFlight();
+  if (!payload) {
+    throw new ApiError('Session expired or invalid refresh token.', 'UNAUTHORIZED');
+  }
+  return payload;
 }
 
 export async function logoutApi(): Promise<void> {
-  await apiFetch('/auth/logout', { method: 'POST' });
+  try {
+    await apiFetch('/auth/logout', { method: 'POST' });
+  } finally {
+    clearInMemoryAuthTokens();
+  }
 }
 
 export async function getMeApi(): Promise<UserSummary> {
   const res = await apiFetch<UserSummary>('/auth/me');
+  activeSessionEstablished = true;
   return res.data;
 }
 
@@ -792,6 +970,12 @@ export async function listSalesApi(query: Partial<SaleQueryInput> = {}): Promise
   if (query.saleType) params.append('saleType', query.saleType);
   if (query.saleStatus) params.append('saleStatus', query.saleStatus);
   if (query.paymentStatus) params.append('paymentStatus', query.paymentStatus);
+  if (query.customerId) params.append('customerId', query.customerId);
+  if (query.vehicleInventoryId) params.append('vehicleInventoryId', query.vehicleInventoryId);
+  if (query.fromDate) params.append('fromDate', query.fromDate);
+  if (query.toDate) params.append('toDate', query.toDate);
+  if (query.sortBy) params.append('sortBy', query.sortBy);
+  if (query.sortOrder) params.append('sortOrder', query.sortOrder);
   if (query.page) params.append('page', String(query.page));
   if (query.limit) params.append('limit', String(query.limit));
 
@@ -856,27 +1040,8 @@ export async function downloadInvoicePdfApi(
   saleId: string,
   invoiceNumberOrCode: string,
 ): Promise<void> {
-  const res = await fetch(`${API_BASE_URL}/sales/${saleId}/invoice/download`, {
-    method: 'GET',
-    credentials: 'include',
-    headers: {
-      Authorization: `Bearer ${localStorage.getItem('accessToken') || ''}`,
-    },
-  });
-
-  if (!res.ok) {
-    throw new Error(`Failed to download invoice PDF (HTTP ${res.status})`);
-  }
-
-  const blob = await res.blob();
-  const downloadUrl = window.URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = downloadUrl;
-  link.download = `${invoiceNumberOrCode}.pdf`;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  window.URL.revokeObjectURL(downloadUrl);
+  const blob = await authenticatedBlobFetch(`/sales/${saleId}/invoice/download`);
+  triggerBrowserDownload(blob, `${invoiceNumberOrCode}.pdf`);
 }
 
 // ==========================================
@@ -1071,27 +1236,8 @@ export async function downloadPaymentReceiptPdfApi(
   paymentId: string,
   receiptNumber: string,
 ): Promise<void> {
-  const res = await fetch(`${API_BASE_URL}/payments/${paymentId}/receipt/download`, {
-    method: 'GET',
-    credentials: 'include',
-    headers: {
-      Authorization: `Bearer ${localStorage.getItem('accessToken') || ''}`,
-    },
-  });
-
-  if (!res.ok) {
-    throw new Error(`Failed to download payment receipt PDF (HTTP ${res.status})`);
-  }
-
-  const blob = await res.blob();
-  const downloadUrl = window.URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = downloadUrl;
-  link.download = `${receiptNumber}.pdf`;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  window.URL.revokeObjectURL(downloadUrl);
+  const blob = await authenticatedBlobFetch(`/payments/${paymentId}/receipt/download`);
+  triggerBrowserDownload(blob, `${receiptNumber}.pdf`);
 }
 
 export { API_BASE_URL };

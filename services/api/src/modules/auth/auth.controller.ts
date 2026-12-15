@@ -25,7 +25,8 @@ export class AuthController {
         req.get('user-agent'),
       );
 
-      // Set HttpOnly refresh token cookie and CSRF cookie
+      // Set HttpOnly access & refresh token cookies and CSRF cookie
+      res.cookie('accessToken', result.accessToken, TokenService.getAccessTokenCookieOptions());
       res.cookie(
         'autodesk_refresh',
         result.refreshToken,
@@ -57,6 +58,7 @@ export class AuthController {
         req.get('user-agent'),
       );
 
+      res.cookie('accessToken', result.accessToken, TokenService.getAccessTokenCookieOptions());
       res.cookie(
         'autodesk_refresh',
         result.refreshToken,
@@ -93,6 +95,7 @@ export class AuthController {
         req.get('user-agent'),
       );
 
+      res.clearCookie('accessToken', { path: '/' });
       res.clearCookie('autodesk_refresh', { path: '/api/v1/auth' });
       res.clearCookie('autodesk_csrf', { path: '/' });
 

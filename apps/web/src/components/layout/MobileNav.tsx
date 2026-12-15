@@ -29,7 +29,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
   activeTab,
   onSelectTab,
 }) => {
-  const { isAuthenticated } = useAuth();
+  const { user, isAuthenticated } = useAuth();
   if (!isOpen) return null;
 
   const dealershipItems = [
@@ -70,11 +70,15 @@ export const MobileNav: React.FC<MobileNavProps> = ({
             label: 'Sales & Invoices',
             icon: <Receipt className="w-5 h-5" />,
           },
-          {
-            id: 'finance-dashboard',
-            label: 'Finance & EMI',
-            icon: <IndianRupee className="w-5 h-5" />,
-          },
+          ...(user?.role === 'ADMIN' || user?.role === 'MANAGER'
+            ? [
+                {
+                  id: 'finance-dashboard',
+                  label: 'Finance & EMI',
+                  icon: <IndianRupee className="w-5 h-5" />,
+                },
+              ]
+            : []),
           {
             id: 'financing',
             label: 'Financing Plans',
@@ -85,11 +89,15 @@ export const MobileNav: React.FC<MobileNavProps> = ({
             label: 'Payment Receipts',
             icon: <Receipt className="w-5 h-5" />,
           },
-          {
-            id: 'overdue-installments',
-            label: 'Overdue EMIs',
-            icon: <AlertTriangle className="w-5 h-5" />,
-          },
+          ...(user?.role === 'ADMIN' || user?.role === 'MANAGER'
+            ? [
+                {
+                  id: 'overdue-installments',
+                  label: 'Overdue EMIs',
+                  icon: <AlertTriangle className="w-5 h-5" />,
+                },
+              ]
+            : []),
         ]
       : []),
   ];

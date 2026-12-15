@@ -1,7 +1,14 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import type { UserSummary } from '@autodesk/shared-types';
 import type { LoginInput } from '@autodesk/validation';
-import { getMeApi, loginApi, logoutApi, refreshApi, ApiError } from '../services/api';
+import {
+  getMeApi,
+  loginApi,
+  logoutApi,
+  refreshApi,
+  clearInMemoryAuthTokens,
+  registerSessionExpiredHandler,
+} from '../services/api';
 
 interface AuthContextType {
   user: UserSummary | null;
@@ -37,26 +44,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const initAuth = useCallback(async () => {
     setIsLoading(true);
     try {
-      // First try fetching current user profile using existing session
+      // Fetches user via HttpOnly access cookie; apiFetch transparently runs single-flight refresh if needed
       const currentUser = await getMeApi();
       setUser(currentUser);
-    } catch (err) {
-      if (err instanceof ApiError && (err.code === 'UNAUTHORIZED' || err.code === 'NOT_FOUND')) {
-        // Attempt session recovery via refresh token cookie
-        const refreshed = await refreshSession();
-        if (!refreshed) {
-          setUser(null);
-        }
-      } else {
-        setUser(null);
-      }
+      setIsSessionExpired(false);
+    } catch {
+      clearInMemoryAuthTokens();
+      setUser(null);
     } finally {
       setIsLoading(false);
     }
-  }, [refreshSession]);
+  }, []);
 
   useEffect(() => {
+    registerSessionExpiredHandler(() => {
+      setUser(null);
+      setIsSessionExpired(true);
+    });
     initAuth();
+    return () => {
+      registerSessionExpiredHandler(null);
+    };
   }, [initAuth]);
 
   const login = async (input: LoginInput): Promise<UserSummary> => {
@@ -77,6 +85,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch {
       // Proceed with client logout even if backend fails
     } finally {
+      clearInMemoryAuthTokens();
       setUser(null);
       setIsSessionExpired(false);
     }

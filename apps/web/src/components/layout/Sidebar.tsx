@@ -122,27 +122,36 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab }) => {
             icon: <Receipt className="w-4 h-4" />,
             badge: 'Module 04',
           },
-          {
-            id: 'finance-dashboard',
-            label: 'Finance & EMI',
-            icon: <IndianRupee className="w-4 h-4" />,
-            badge: 'Module 05',
-          },
+          ...(user?.role === 'ADMIN' || user?.role === 'MANAGER'
+            ? [
+                {
+                  id: 'finance-dashboard',
+                  label: 'Finance & EMI',
+                  icon: <IndianRupee className="w-4 h-4" />,
+                  badge: 'Module 05',
+                },
+              ]
+            : []),
           {
             id: 'financing',
             label: 'Financing Plans',
             icon: <FileCheck2 className="w-4 h-4" />,
+            badge: user?.role === 'STAFF' ? 'Module 05' : undefined,
           },
           {
             id: 'payments',
             label: 'Payment Receipts',
             icon: <Receipt className="w-4 h-4" />,
           },
-          {
-            id: 'overdue-installments',
-            label: 'Overdue EMIs',
-            icon: <AlertTriangle className="w-4 h-4" />,
-          },
+          ...(user?.role === 'ADMIN' || user?.role === 'MANAGER'
+            ? [
+                {
+                  id: 'overdue-installments',
+                  label: 'Overdue EMIs',
+                  icon: <AlertTriangle className="w-4 h-4" />,
+                },
+              ]
+            : []),
         ]
       : []),
   ];
@@ -201,7 +210,20 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab }) => {
               </span>
             </div>
             {dealershipNavItems.map((item) => {
-              const isActive = activeTab === item.id || activeTab === 'customer-detail';
+              const parentTabMap: Record<string, string> = {
+                'customer-detail': 'customers',
+                'supplier-detail': 'suppliers',
+                'model-detail': 'vehicle-models',
+                'purchase-detail': 'purchases',
+                'vehicle-detail': 'inventory',
+                'sale-detail': 'sales',
+                'create-sale': 'sales',
+                'sales-dashboard': 'sales',
+                'tax-rules': 'sales',
+                'financing-detail': 'financing',
+                'finance-reports': 'finance-dashboard',
+              };
+              const isActive = activeTab === item.id || parentTabMap[activeTab] === item.id;
               return (
                 <button
                   key={item.id}
@@ -220,9 +242,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab }) => {
                     </span>
                     <span>{item.label}</span>
                   </div>
-                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-brand-100 dark:bg-brand-950 text-brand-700 dark:text-brand-300 font-medium">
-                    {item.badge}
-                  </span>
+                  {item.badge && (
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-brand-100 dark:bg-brand-950 text-brand-700 dark:text-brand-300 font-medium">
+                      {item.badge}
+                    </span>
+                  )}
                 </button>
               );
             })}

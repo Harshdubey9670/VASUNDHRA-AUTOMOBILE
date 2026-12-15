@@ -230,9 +230,9 @@
 
 ## Automated Test Results
 
-### Summary: 17 Test Files, 150 Tests Executed, 150 Tests Passed (100% Pass Rate)
+### Summary: 18 Vitest Suites (157 Tests Passed) + 1 Playwright E2E Suite (3 End-to-End Chrome Workflows Passed) — 100% Pass Rate
 
-#### Backend API Suite (`services/api`) — 106 Tests Passed:
+#### Backend API Suite (`services/api`) — 107 Tests Passed:
 
 0. `src/tests/finance.test.ts` (15 tests passed):
    - Financing plan lifecycle: creation in DRAFT, rejection when down payment covers/exceeds grand total, activation and installment schedule generation, interest math accuracy (`ZERO_INTEREST`, `FLAT_RATE`, `REDUCING_BALANCE`) with final-installment rounding absorption.
@@ -351,9 +351,15 @@
     - 404 standard error envelope.
     - API root service descriptor.
 
-#### Frontend Web Suite (`apps/web`) — 44 Tests Passed:
+#### Frontend Web Suite (`apps/web`) — 50 Tests Passed:
 
-0. `src/tests/finance.test.ts` (9 tests passed):
+0. `src/tests/authClient.test.tsx` (6 RTL + jsdom tests passed):
+   - In-memory access token storage (never `localStorage`) and single-flight deduplication across concurrent `401` refreshes.
+   - Safe termination + `sessionExpiredHandler` callback when refresh fails (preventing infinite loops).
+   - Authenticated Invoice & Payment Receipt PDF blob downloads with 401 refresh-retry and zero `localStorage` usage.
+   - `Sidebar` regression check ensuring `customer-detail` highlights only `Customers & KYC`, and `STAFF` hides `Finance & EMI` / `User Management`.
+   - `CustomerDetailPage` live Sales, Financing Plans, and Payment Receipts rendering.
+1. `src/tests/finance.test.ts` (9 tests passed):
    - Financing plan creation validation (`ZERO_INTEREST`, `FLAT_RATE`, `REDUCING_BALANCE`, restructuring reason constraints).
    - Payment collection validation (`CASH` vs `UPI`/`BANK_TRANSFER` mandatory `transactionReference`), reversal & installment waiver reason validation.
    - Centralized RBAC permissions matrix checks across `ADMIN`, `MANAGER`, and `STAFF` for financing plans, installments, collections, and reversals.
@@ -364,7 +370,7 @@
    - Installment sale validation requiring `DOWN_PAYMENT_INSTALLMENT` payment plan and `proposedInstallment` object.
    - Sale action schemas (reservation hours limits 1-720h, confirmation payment details, cancellation min 5-character reason).
    - Centralized RBAC permission checks across ADMIN, MANAGER, and STAFF for sales, reservations, confirmations, cancellations, reports, and tax rules.
-2. `src/tests/inventory.test.ts` (10 tests passed):
+1. `src/tests/inventory.test.ts` (10 tests passed):
    - Enforces RBAC permissions for Inventory, Suppliers, and Catalogue across ADMIN, MANAGER, and STAFF.
    - Validates supplierCreateSchema enforces Indian 10-digit phone and valid GSTIN format.
    - Enforces vehicleModelCreateSchema requires fuelType and model specs.
@@ -375,7 +381,7 @@
    - Validates GSTIN uppercase transformation and checksum format regex.
    - Tests inventory state machine transition rules (`IN_STOCK` to `RESERVED`, `DAMAGED`, `RETURNED`).
    - Validates vehicleDocumentUploadBodySchema enforces allowed document types.
-3. `src/tests/customer.test.ts` (7 tests passed):
+1. `src/tests/customer.test.ts` (7 tests passed):
    - Enforces RBAC permissions for Customer and Document operations across ADMIN, MANAGER, and STAFF.
    - Validates customerCreateSchema enforces Indian phone and pincode formatting.
    - Requires businessName when customerType is BUSINESS.
@@ -383,14 +389,20 @@
    - Requires remarks when rejecting KYC status.
    - Requires rejectionReason when rejecting a customer document.
    - Validates customerUpdateSchema allows partial updates and validates phone if provided.
-4. `src/tests/auth.test.ts` (4 tests passed):
+1. `src/tests/auth.test.ts` (4 tests passed):
    - Enforces centralized permission rules for ADMIN, MANAGER, and STAFF.
    - Validates password complexity regex.
    - Validates login schema rejects invalid emails and normalizes casing.
    - Validates createUserSchema strictly rejects ADMIN role.
-5. `src/tests/components.test.ts` (2 tests passed):
+1. `src/tests/components.test.ts` (2 tests passed):
    - Validates environment variable fallback.
    - Validates supported theme modes.
+
+#### Browser End-to-End Suite (`e2e/autodesk.spec.ts` via Playwright Chrome) — 3 Workflows Passed:
+
+1. Owner bootstrap, invalid/valid login, `localStorage` absence, page reload session persistence via HttpOnly cookies, and transparent token refresh on missing/expired `accessToken`.
+2. Customer registration, `Sidebar` active-state regression verification, and `CustomerDetailPage` live sales/financing/payment integration.
+3. End-to-end Supplier → Vehicle Model → Direct Stock Intake → Installment Sale Creation & Confirmation → Tax Invoice PDF Download (`%PDF` verified) → Financing Plan Searchable Selector → EMI Payment Collection → Payment Receipt PDF Download (`%PDF` verified) → Staff User Creation, Logout & RBAC Verification.
 
 ---
 
@@ -404,8 +416,9 @@
 
 ## Known External Dependencies & Limitations
 
-1. **Production SMTP/SES Email Provider**: Password reset emails in development and test mode are captured safely in an in-memory outbox (`EmailService.getMockOutbox()`) and displayed in non-production logs. For production deployment, an external email provider (e.g. AWS SES, SendGrid, or custom SMTP) must be configured.
-2. **S3 Storage Provider**: Private document storage abstraction is ready and tested with AES-256 encryption. In local development/test mode, simulated presigned URLs are produced, with optional failure simulation for testing. For production deployment, real AWS S3 credentials must be configured.
+1. **Production SMTP/SES Email Provider**: Password reset emails in development and test mode are captured safely in an in-memory outbox (`EmailService.getMockOutbox()`). Real SMTP/AWS SES integration is pending for production.
+2. **Real S3 SDK Integration (Module 06 Scope)**: `S3CompatibleStorageService` currently acts as a storage abstraction returning simulated S3 locations and mock presigned URLs (`?mock_signed=true`) without calling AWS S3 / R2 / MinIO APIs yet. Real `@aws-sdk/client-s3` integration and centralized audit log UI belong to Module 06.
+3. **Background Job Scheduling**: `SalesService.checkAndReleaseExpiredReservations()` and `InstallmentSchedulerService.checkAndMarkOverdueInstallments()` are implemented and exposed via manual API triggers; automatic interval/cron registration on API startup is still pending.
 
 ---
 

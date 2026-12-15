@@ -45,9 +45,9 @@ autodesk/
    - Never logged or returned in database queries (`select: false`).
 
 2. **Session Security & Refresh Token Rotation**:
-   - Short-lived JWT Access Tokens (15-minute expiration).
+   - Short-lived JWT Access Tokens (15-minute expiration) transported via `HttpOnly` cookie and in-memory Bearer token with single-flight automatic refresh deduplication.
    - Opaque cryptographically random Refresh Tokens (64-character hex) stored as SHA-256 hashes in MongoDB. Raw tokens are never persisted.
-   - Transported via secure `HttpOnly`, `SameSite`, and `Secure` cookies. Never stored in `localStorage`.
+   - Transported via secure `HttpOnly`, `SameSite`, and `Secure` cookies. Auth tokens are never stored in `localStorage`.
    - **Token Family Reuse Detection**: If an old rotated refresh token is presented, the system detects a token reuse attack and revokes the **entire token family** immediately.
 
 3. **CSRF Protection**:
@@ -104,6 +104,16 @@ autodesk/
 | `documents:upload`                  |      ✅       |    ✅    |    ✅    |
 | `documents:review`                  |      ✅       |    ✅    |    ❌    |
 | `documents:delete`                  |      ✅       |    ❌    |    ❌    |
+| `financing:read`                    |      ✅       |    ✅    |    ✅    |
+| `financing:create` / `activate`     |      ✅       |    ✅    |    ❌    |
+| `financing:restructure`             |      ✅       |    ❌    |    ❌    |
+| `installments:read`                 |      ✅       |    ✅    |    ✅    |
+| `installments:waive`                |      ✅       |    ❌    |    ❌    |
+| `payments:read` / `collect`         |      ✅       |    ✅    |    ✅    |
+| `payments:receipt:download`         |      ✅       |    ✅    |    ✅    |
+| `payments:reverse`                  |      ✅       |    ❌    |    ❌    |
+| `finance:reports`                   |      ✅       |    ✅    |    ❌    |
+| `finance:adjust` / `audit:read`     |      ✅       |    ❌    |    ❌    |
 
 ---
 
@@ -207,26 +217,25 @@ autodesk/
 | `POST`   | `/:id/cancel`           | ADMIN / MANAGER (CSRF) | Cancel sale with reason; releases vehicle back to `IN_STOCK` (Admin if CONFIRMED) |
 | `GET`    | `/:id/invoice/download` | All Staff              | Stream server-generated A4 Tax Invoice PDF (`pdfkit`) with authenticated access   |
 
-### Sales Management & GST Invoicing (`/api/v1/sales`)
+### Financing, Installments & Payment Receipts (`/api/v1/financing`, `/installments`, `/payments`, `/finance`)
 
-| Method   | Endpoint                | Access                 | Description                                                                       |
-| -------- | ----------------------- | ---------------------- | --------------------------------------------------------------------------------- |
-| `GET`    | `/`                     | All Staff              | List sales with text search, type, payment, and status filters                    |
-| `POST`   | `/`                     | All Staff (CSRF)       | Create draft sale (Full Payment or Down Payment + Installment proposal)           |
-| `GET`    | `/dashboard`            | All Staff              | Real-time sales turnover, tax collected, and vehicle sales (MongoDB aggregate)    |
-| `GET`    | `/customer-search`      | All Staff              | Search active customers for sale assignment                                       |
-| `GET`    | `/available-vehicles`   | All Staff              | List in-stock physical rickshaws available for sale assignment                    |
-| `POST`   | `/calculate-tax`        | All Staff              | Calculate intra-state/inter-state GST preview with itemized tax values            |
-| `GET`    | `/tax-rules`            | All Staff              | List master tax rules and HSN configurations                                      |
-| `POST`   | `/tax-rules`            | ADMIN (CSRF)           | Create dealership tax rule                                                        |
-| `PATCH`  | `/tax-rules/:id`        | ADMIN (CSRF)           | Update dealership tax rule                                                        |
-| `DELETE` | `/tax-rules/:id`        | ADMIN (CSRF)           | Soft-deactivate tax rule                                                          |
-| `GET`    | `/:id`                  | All Staff              | Get full sale details with frozen customer, vehicle, dealer & tax snapshots       |
-| `PATCH`  | `/:id`                  | All Staff (CSRF)       | Update draft sale details                                                         |
-| `POST`   | `/:id/reserve`          | ADMIN / MANAGER (CSRF) | Reserve physical vehicle for sale with auto-expiry release timer                  |
-| `POST`   | `/:id/confirm`          | ADMIN / MANAGER (CSRF) | Confirm sale, transition vehicle unit to `SOLD`, emit `StockMovement`             |
-| `POST`   | `/:id/cancel`           | ADMIN / MANAGER (CSRF) | Cancel sale with reason; releases vehicle back to `IN_STOCK` (Admin if CONFIRMED) |
-| `GET`    | `/:id/invoice/download` | All Staff              | Stream server-generated A4 Tax Invoice PDF (`pdfkit`) with authenticated access   |
+| Method  | Endpoint                           | Access                 | Description                                                                  |
+| ------- | ---------------------------------- | ---------------------- | ---------------------------------------------------------------------------- |
+| `GET`   | `/financing`                       | All Staff              | List financing plans with search, status & frequency filters                 |
+| `POST`  | `/financing`                       | ADMIN / MANAGER (CSRF) | Create draft financing plan with deterministic interest & principal math     |
+| `GET`   | `/financing/:id`                   | All Staff              | Get full financing plan details, schedule, recent payments & restructure log |
+| `PATCH` | `/financing/:id/activate`          | ADMIN / MANAGER (CSRF) | Activate draft plan and generate calendar-safe installment schedule          |
+| `POST`  | `/financing/:id/restructure`       | ADMIN (CSRF)           | Restructure active plan tenure/rate with mandatory reason and audit entry    |
+| `GET`   | `/installments` / `/overdue`       | All Staff              | List installments or filter overdue installments                             |
+| `PATCH` | `/installments/:id/waive`          | ADMIN (CSRF)           | Waive installment remaining balance with mandatory audit reason              |
+| `GET`   | `/payments`                        | All Staff              | List payment ledger with mode, purpose, date & status filters                |
+| `POST`  | `/payments`                        | All Staff (CSRF)       | Collect payment with idempotency key & FIFO overdue-first allocation         |
+| `POST`  | `/payments/:id/reverse`            | ADMIN (CSRF)           | Reverse completed payment and atomically restore installment & sale balances |
+| `GET`   | `/payments/:id/receipt/download`   | All Staff              | Stream server-generated A4 Payment Receipt PDF (`pdfkit`)                    |
+| `GET`   | `/finance/dashboard`               | ADMIN / MANAGER        | Live MongoDB aggregation portfolio KPIs & collection breakdown               |
+| `GET`   | `/finance/daily-collections`       | ADMIN / MANAGER        | Date-range daily Cash / UPI / Bank / Cheque collection report                |
+| `GET`   | `/finance/overdue-report`          | ADMIN / MANAGER        | Overdue installment recovery report with customer contact details            |
+| `POST`  | `/finance/scheduler/overdue-check` | ADMIN (CSRF)           | Run idempotent overdue installment & plan status synchronization job         |
 
 ---
 
@@ -276,10 +285,13 @@ npm run build
 # 4. Initialize Dealership Owner
 npm run bootstrap:owner
 
-# 5. Run Automated Verification Tests (126 tests across 15 suites)
+# 5. Run Automated Verification Tests (157 Vitest tests across 18 suites)
 npm test
 
-# 6. Start Development Servers (API: port 5000, Web: port 5173)
+# 6. Run Real Browser E2E Suite (Playwright Chrome)
+npm run test:e2e
+
+# 7. Start Development Servers (API: port 5000, Web: port 5173)
 npm run dev
 ```
 
@@ -292,5 +304,5 @@ npm run dev
 - [x] **Module 02: Customer Records & KYC Verification (Aadhaar / PAN)** (Complete & Verified)
 - [x] **Module 03: Auto & E-Rickshaw Inventory Management** (Complete & Verified)
 - [x] **Module 04: Sales Invoicing & Tax Calculation** (Complete & Verified)
-- [ ] **Module 05: Financing, Down Payments & Installments (EMI)**
+- [x] **Module 05: Financing, Down Payments & Installments (EMI)** (Complete & Verified)
 - [ ] **Module 06: Encrypted Document Vault & Audit Logs**

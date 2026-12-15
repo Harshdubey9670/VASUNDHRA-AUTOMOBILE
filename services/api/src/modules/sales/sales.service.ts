@@ -169,13 +169,11 @@ export class SalesService {
       businessName: customer.businessName,
       phone: customer.primaryPhone,
       email: customer.email,
-      addressLine: [
-        customer.address.houseOrVillage,
-        customer.address.street,
-        customer.address.locality,
-      ]
-        .filter(Boolean)
-        .join(', '),
+      addressLine:
+        [customer.address.houseOrVillage, customer.address.street, customer.address.locality]
+          .filter(Boolean)
+          .join(', ') ||
+        `${customer.address.district || customer.address.city || 'Sultanpur'}, ${customer.address.state || 'Uttar Pradesh'}`,
       city: customer.address.city || 'Sultanpur',
       state: customer.address.state || 'Uttar Pradesh',
       stateCode: customer.address.state?.toLowerCase() === 'uttar pradesh' ? '09' : '99',
@@ -644,7 +642,8 @@ export class SalesService {
     }
 
     if (query.search) {
-      const regex = new RegExp(query.search.trim(), 'i');
+      const escaped = query.search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = new RegExp(escaped, 'i');
       filter.$or = [
         { saleCode: regex },
         { invoiceNumber: regex },

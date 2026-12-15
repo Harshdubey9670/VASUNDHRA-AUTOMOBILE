@@ -59,6 +59,19 @@ export class TokenService {
   }
 
   /**
+   * Cookie configuration for the HttpOnly Access Token.
+   */
+  public static getAccessTokenCookieOptions(): CookieOptions {
+    return {
+      httpOnly: true,
+      secure: isProduction,
+      sameSite: isProduction ? 'strict' : 'lax',
+      path: '/',
+      maxAge: 15 * 60 * 1000, // 15 minutes
+    };
+  }
+
+  /**
    * Cookie configuration for the HttpOnly Refresh Token.
    */
   public static getRefreshTokenCookieOptions(): CookieOptions {

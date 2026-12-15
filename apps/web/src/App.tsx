@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ThemeProvider } from './context/ThemeContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { AppLayout } from './components/layout/AppLayout';
+import { LoadingSpinner } from './components/ui/LoadingSpinner';
 import { FoundationDashboard } from './pages/FoundationDashboard';
 import { SystemHealth } from './pages/SystemHealth';
 import { UIComponentsGallery } from './pages/UIComponentsGallery';
@@ -47,7 +48,16 @@ const AppContent: React.FC = () => {
   const [selectedVehicleId, setSelectedVehicleId] = useState<string>('');
   const [selectedSaleId, setSelectedSaleId] = useState<string>('');
   const [selectedPlanId, setSelectedPlanId] = useState<string>('');
-  const { user, isSessionExpired, closeSessionExpiredModal } = useAuth();
+  const {
+    user,
+    isAuthenticated,
+    isLoading: isAuthLoading,
+    isSessionExpired,
+    closeSessionExpiredModal,
+  } = useAuth();
+
+  const PUBLIC_TABS = new Set(['foundation', 'health', 'gallery']);
+  const isProtectedTab = !PUBLIC_TABS.has(activeTab);
 
   const handleNavigate = (view: string, data?: unknown) => {
     if (view === 'reset-password' && data && typeof data === 'object' && 'token' in data) {
@@ -94,6 +104,20 @@ const AppContent: React.FC = () => {
     return <FirstOwnerSetupPage onNavigate={handleNavigate} />;
   }
 
+  if (isProtectedTab && isAuthLoading) {
+    return (
+      <AppLayout activeTab={activeTab} onSelectTab={handleNavigate}>
+        <div className="p-16 flex justify-center">
+          <LoadingSpinner size="lg" />
+        </div>
+      </AppLayout>
+    );
+  }
+
+  if (isProtectedTab && !isAuthenticated) {
+    return <LoginPage onNavigate={handleNavigate} />;
+  }
+
   return (
     <AppLayout activeTab={activeTab} onSelectTab={handleNavigate}>
       {activeTab === 'foundation' && <FoundationDashboard onNavigate={handleNavigate} />}
@@ -113,6 +137,14 @@ const AppContent: React.FC = () => {
         <CustomerDetailPage
           customerId={selectedCustomerId}
           onBack={() => setActiveTab('customers')}
+          onSelectSale={(saleId) => {
+            setSelectedSaleId(saleId);
+            setActiveTab('sale-detail');
+          }}
+          onSelectPlan={(planId) => {
+            setSelectedPlanId(planId);
+            setActiveTab('financing-detail');
+          }}
         />
       )}
 
@@ -222,39 +254,55 @@ const AppContent: React.FC = () => {
           onManageTaxRules={() => setActiveTab('tax-rules')}
         />
       )}
-      {activeTab === 'tax-rules' && (
-        <TaxRuleManagementPage onBack={() => setActiveTab('sales-dashboard')} />
-      )}
+      {activeTab === 'tax-rules' &&
+        (user?.role === 'ADMIN' ? (
+          <TaxRuleManagementPage onBack={() => setActiveTab('sales-dashboard')} />
+        ) : (
+          <AccessDeniedPage onNavigate={handleNavigate} />
+        ))}
 
       {/* Module 05 Financing, EMI & Payment Receipts Pages */}
-      {activeTab === 'finance-dashboard' && <FinanceDashboardPage onNavigateTab={handleNavigate} />}
+      {activeTab === 'finance-dashboard' &&
+        (user?.role === 'ADMIN' || user?.role === 'MANAGER' ? (
+          <FinanceDashboardPage onNavigateTab={handleNavigate} />
+        ) : (
+          <AccessDeniedPage onNavigate={handleNavigate} />
+        ))}
       {activeTab === 'financing' && (
         <FinancingListPage
           onSelectPlan={(planId) => {
             setSelectedPlanId(planId);
             setActiveTab('financing-detail');
           }}
-          onBack={() => setActiveTab('finance-dashboard')}
+          onBack={() => setActiveTab(user?.role === 'STAFF' ? 'foundation' : 'finance-dashboard')}
         />
       )}
       {activeTab === 'financing-detail' && (
         <FinancingDetailPage planId={selectedPlanId} onBack={() => setActiveTab('financing')} />
       )}
       {activeTab === 'payments' && (
-        <PaymentHistoryPage onBack={() => setActiveTab('finance-dashboard')} />
-      )}
-      {activeTab === 'overdue-installments' && (
-        <OverdueInstallmentsPage
-          onBack={() => setActiveTab('finance-dashboard')}
-          onSelectPlan={(planId) => {
-            setSelectedPlanId(planId);
-            setActiveTab('financing-detail');
-          }}
+        <PaymentHistoryPage
+          onBack={() => setActiveTab(user?.role === 'STAFF' ? 'foundation' : 'finance-dashboard')}
         />
       )}
-      {activeTab === 'finance-reports' && (
-        <FinancialReportsPage onBack={() => setActiveTab('finance-dashboard')} />
-      )}
+      {activeTab === 'overdue-installments' &&
+        (user?.role === 'ADMIN' || user?.role === 'MANAGER' ? (
+          <OverdueInstallmentsPage
+            onBack={() => setActiveTab('finance-dashboard')}
+            onSelectPlan={(planId) => {
+              setSelectedPlanId(planId);
+              setActiveTab('financing-detail');
+            }}
+          />
+        ) : (
+          <AccessDeniedPage onNavigate={handleNavigate} />
+        ))}
+      {activeTab === 'finance-reports' &&
+        (user?.role === 'ADMIN' || user?.role === 'MANAGER' ? (
+          <FinancialReportsPage onBack={() => setActiveTab('finance-dashboard')} />
+        ) : (
+          <AccessDeniedPage onNavigate={handleNavigate} />
+        ))}
 
       {/* Module 01 Auth & User Management Pages */}
       {activeTab === 'users' &&

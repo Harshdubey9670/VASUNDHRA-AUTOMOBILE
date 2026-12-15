@@ -369,4 +369,49 @@ describe('Module 01: Authentication & Token Security Tests', () => {
     expect(res.status).toBe(403);
     expect(res.body.error.message).toContain('CSRF');
   });
+
+  it('14. Cookie-only authentication via HttpOnly accessToken cookie works for protected GET and CSRF-protected POST and clears on logout', async () => {
+    const passwordHash = await PasswordService.hashPassword('CookiePass123!@#');
+    await User.create({
+      name: 'Cookie Auth Admin',
+      email: 'cookie-admin@autodesk.in',
+      phone: '9876543210',
+      passwordHash,
+      role: 'ADMIN',
+      status: 'ACTIVE',
+    });
+
+    const loginRes = await request(app)
+      .post('/api/v1/auth/login')
+      .send({ email: 'cookie-admin@autodesk.in', password: 'CookiePass123!@#' });
+
+    expect(loginRes.status).toBe(200);
+    const setCookies = loginRes.headers['set-cookie'] as string[];
+    const cookieHeader = setCookies.map((c) => c.split(';')[0]).join('; ');
+    expect(cookieHeader).toContain('accessToken=');
+    expect(cookieHeader).toContain('autodesk_refresh=');
+    expect(cookieHeader).toContain('autodesk_csrf=');
+
+    // Protected GET using cookies only (no Authorization header)
+    const meRes = await request(app).get('/api/v1/auth/me').set('Cookie', cookieHeader);
+    expect(meRes.status).toBe(200);
+    expect(meRes.body.data.email).toBe('cookie-admin@autodesk.in');
+
+    // Refresh using refresh cookie rotates both refresh and accessToken cookies
+    const refreshRes = await request(app).post('/api/v1/auth/refresh').set('Cookie', cookieHeader);
+    expect(refreshRes.status).toBe(200);
+    const rotatedCookies = refreshRes.headers['set-cookie'] as string[];
+    const rotatedCookieHeader = rotatedCookies.map((c) => c.split(';')[0]).join('; ');
+    expect(rotatedCookieHeader).toContain('accessToken=');
+
+    // Logout clears accessToken, autodesk_refresh, and autodesk_csrf
+    const logoutRes = await request(app)
+      .post('/api/v1/auth/logout')
+      .set('Cookie', rotatedCookieHeader);
+    expect(logoutRes.status).toBe(200);
+    const clearedCookies = (logoutRes.headers['set-cookie'] as string[]).join('; ');
+    expect(clearedCookies).toContain('accessToken=;');
+    expect(clearedCookies).toContain('autodesk_refresh=;');
+    expect(clearedCookies).toContain('autodesk_csrf=;');
+  });
 });

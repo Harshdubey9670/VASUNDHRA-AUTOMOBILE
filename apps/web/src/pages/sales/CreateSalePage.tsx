@@ -183,7 +183,16 @@ export const CreateSalePage: React.FC<CreateSalePageProps> = ({ onBack, onSaleCr
           saleType === 'INSTALLMENT'
             ? {
                 proposedInstallmentCount: Number(installmentCount),
-                proposedInstallmentAmount: Number(installmentAmount),
+                proposedInstallmentAmount:
+                  Number(installmentAmount) > 0
+                    ? Number(installmentAmount)
+                    : Math.max(
+                        1,
+                        Math.round(
+                          Math.max(0, (taxPreview?.grandTotal || 0) - downPaymentAmount) /
+                            Math.max(1, Number(installmentCount)),
+                        ),
+                      ),
                 proposedFrequency: installmentFrequency,
                 financedAmount: Math.max(0, (taxPreview?.grandTotal || 0) - downPaymentAmount),
                 installmentPlanNotes: installmentNotes.trim() || undefined,
@@ -730,8 +739,13 @@ export const CreateSalePage: React.FC<CreateSalePageProps> = ({ onBack, onSaleCr
                 onClick={() => {
                   setSaleType('INSTALLMENT');
                   setPaymentPlan('DOWN_PAYMENT_INSTALLMENT');
-                  setDownPaymentAmount(Math.round((taxPreview?.grandTotal || 0) * 0.3));
-                  setAmountPaidAtSale(Math.round((taxPreview?.grandTotal || 0) * 0.3));
+                  const dp = Math.round((taxPreview?.grandTotal || 0) * 0.3);
+                  setDownPaymentAmount(dp);
+                  setAmountPaidAtSale(dp);
+                  const financed = Math.max(0, (taxPreview?.grandTotal || 0) - dp);
+                  if (installmentCount > 0 && financed > 0) {
+                    setInstallmentAmount(Math.round(financed / installmentCount));
+                  }
                 }}
                 className={`p-4 border rounded-xl cursor-pointer text-center transition-all ${
                   saleType === 'INSTALLMENT'

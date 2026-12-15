@@ -1,9 +1,15 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Modal } from '../../components/ui/Modal';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
-import { createFinancingPlanApi, activateFinancingPlanApi } from '../../services/api';
-import type { InterestMethod, InstallmentFrequency } from '@autodesk/shared-types';
+import {
+  createFinancingPlanApi,
+  activateFinancingPlanApi,
+  listSalesApi,
+  listFinancingPlansApi,
+} from '../../services/api';
+import type { InterestMethod, InstallmentFrequency, SaleSummary } from '@autodesk/shared-types';
+import { Search } from 'lucide-react';
 
 interface CreateFinancingPlanModalProps {
   isOpen: boolean;
@@ -23,6 +29,11 @@ export const CreateFinancingPlanModal: React.FC<CreateFinancingPlanModalProps> =
   initialDownPayment = 0,
 }) => {
   const [saleId, setSaleId] = useState(initialSaleId);
+  const [selectedSale, setSelectedSale] = useState<SaleSummary | null>(null);
+  const [saleSearch, setSaleSearch] = useState('');
+  const [eligibleSales, setEligibleSales] = useState<SaleSummary[]>([]);
+  const [isLoadingSales, setIsLoadingSales] = useState(false);
+
   const [totalSaleAmount, setTotalSaleAmount] = useState<number>(initialSaleAmount);
   const [downPaymentAmount, setDownPaymentAmount] = useState<number>(initialDownPayment);
   const [interestMethod, setInterestMethod] = useState<InterestMethod>('ZERO_INTEREST');
@@ -38,11 +49,62 @@ export const CreateFinancingPlanModal: React.FC<CreateFinancingPlanModalProps> =
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const fetchEligibleSales = useCallback(
+    async (searchTerm: string) => {
+      if (initialSaleId) return;
+      setIsLoadingSales(true);
+      try {
+        const [salesRes, plansRes] = await Promise.all([
+          listSalesApi({
+            saleStatus: 'CONFIRMED',
+            search: searchTerm.trim() || undefined,
+            limit: 50,
+          }),
+          listFinancingPlansApi({ limit: 100 }),
+        ]);
+
+        const activePlanSaleIds = new Set(
+          plansRes.plans
+            .filter((p) => ['DRAFT', 'ACTIVE', 'OVERDUE'].includes(p.planStatus))
+            .map((p) => p.saleId),
+        );
+
+        const filtered = salesRes.sales.filter(
+          (s) => s.balanceAmount > 0 && !activePlanSaleIds.has(s.id),
+        );
+        setEligibleSales(filtered);
+      } catch {
+        setEligibleSales([]);
+      } finally {
+        setIsLoadingSales(false);
+      }
+    },
+    [initialSaleId],
+  );
+
   useEffect(() => {
-    if (initialSaleId) setSaleId(initialSaleId);
-    if (initialSaleAmount) setTotalSaleAmount(initialSaleAmount);
-    if (initialDownPayment) setDownPaymentAmount(initialDownPayment);
-  }, [initialSaleId, initialSaleAmount, initialDownPayment]);
+    if (!isOpen) return;
+    setError(null);
+    if (initialSaleId) {
+      setSaleId(initialSaleId);
+      setTotalSaleAmount(initialSaleAmount);
+      setDownPaymentAmount(initialDownPayment);
+      setSelectedSale(null);
+    } else {
+      setSaleId('');
+      setSelectedSale(null);
+      setTotalSaleAmount(0);
+      setDownPaymentAmount(0);
+      fetchEligibleSales('');
+    }
+  }, [isOpen, initialSaleId, initialSaleAmount, initialDownPayment, fetchEligibleSales]);
+
+  const handleSelectSale = (sale: SaleSummary) => {
+    setSelectedSale(sale);
+    setSaleId(sale.id);
+    setTotalSaleAmount(sale.grandTotal);
+    setDownPaymentAmount(sale.amountPaidAtSale);
+  };
 
   const handleInterestMethodChange = (method: InterestMethod) => {
     setInterestMethod(method);
@@ -80,7 +142,7 @@ export const CreateFinancingPlanModal: React.FC<CreateFinancingPlanModalProps> =
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!saleId) {
-      setError('Sale ID is required');
+      setError('Please select an eligible confirmed sale to finance.');
       return;
     }
 
@@ -121,13 +183,95 @@ export const CreateFinancingPlanModal: React.FC<CreateFinancingPlanModalProps> =
           </div>
         )}
 
-        <Input
-          label="Sale Order ID"
-          value={saleId}
-          onChange={(e) => setSaleId(e.target.value)}
-          required
-          placeholder="e.g. 660f... (Confirmed Sale Mongo ID)"
-        />
+        {initialSaleId ? (
+          <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs">
+            <div className="font-semibold text-slate-700 dark:text-slate-300">Linked Sale</div>
+            <div className="font-mono text-slate-500 mt-0.5">{initialSaleId}</div>
+          </div>
+        ) : (
+          <div className="space-y-2">
+            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+              Select Eligible Confirmed Sale
+            </label>
+            <div className="flex gap-2">
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                <Input
+                  placeholder="Search by Sale Code, Customer Name, Phone or Chassis..."
+                  value={saleSearch}
+                  onChange={(e) => {
+                    setSaleSearch(e.target.value);
+                    fetchEligibleSales(e.target.value);
+                  }}
+                  className="pl-9"
+                />
+              </div>
+            </div>
+
+            {selectedSale ? (
+              <div className="p-3 rounded-lg bg-sky-50 dark:bg-sky-900/20 border border-sky-200 dark:border-sky-800 flex items-center justify-between text-xs">
+                <div>
+                  <div className="font-bold text-slate-900 dark:text-slate-100">
+                    {selectedSale.saleCode} • {selectedSale.customerName}
+                  </div>
+                  <div className="text-slate-600 dark:text-slate-400">
+                    {selectedSale.vehicleModelName} ({selectedSale.chassisNumber}) • Balance: ₹
+                    {selectedSale.balanceAmount.toLocaleString('en-IN')}
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setSelectedSale(null);
+                    setSaleId('');
+                  }}
+                >
+                  Change
+                </Button>
+              </div>
+            ) : (
+              <div className="max-h-40 overflow-y-auto border border-slate-200 dark:border-slate-700 rounded-lg divide-y divide-slate-100 dark:divide-slate-800">
+                {isLoadingSales ? (
+                  <div className="p-3 text-xs text-slate-500 text-center">
+                    Loading eligible confirmed sales...
+                  </div>
+                ) : eligibleSales.length === 0 ? (
+                  <div className="p-3 text-xs text-slate-500 text-center">
+                    No unfinanced confirmed sales with pending balance found.
+                  </div>
+                ) : (
+                  eligibleSales.map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => handleSelectSale(s)}
+                      className="w-full text-left p-2.5 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div>
+                        <div className="font-semibold text-slate-900 dark:text-slate-100">
+                          {s.saleCode} — {s.customerName} ({s.customerPhone})
+                        </div>
+                        <div className="text-slate-500">
+                          {s.vehicleModelName} • Chassis: {s.chassisNumber}
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div className="font-bold text-sky-600 dark:text-sky-400">
+                          ₹{s.balanceAmount.toLocaleString('en-IN')} due
+                        </div>
+                        <div className="text-[11px] text-slate-400">
+                          Total ₹{s.grandTotal.toLocaleString('en-IN')}
+                        </div>
+                      </div>
+                    </button>
+                  ))
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Input
@@ -139,7 +283,7 @@ export const CreateFinancingPlanModal: React.FC<CreateFinancingPlanModalProps> =
             onChange={(e) => setTotalSaleAmount(Number(e.target.value))}
           />
           <Input
-            label="Additional Down Payment (₹)"
+            label="Down Payment Deducted (₹)"
             type="number"
             min="0"
             step="0.01"
@@ -261,7 +405,7 @@ export const CreateFinancingPlanModal: React.FC<CreateFinancingPlanModalProps> =
           <Button type="button" variant="secondary" onClick={onClose} disabled={isLoading}>
             Cancel
           </Button>
-          <Button type="submit" variant="primary" isLoading={isLoading}>
+          <Button type="submit" variant="primary" isLoading={isLoading} disabled={!saleId}>
             {autoActivate ? 'Create & Activate Plan' : 'Save Plan as Draft'}
           </Button>
         </div>

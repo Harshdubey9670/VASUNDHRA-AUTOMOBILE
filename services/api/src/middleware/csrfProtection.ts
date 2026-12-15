@@ -13,9 +13,11 @@ export function csrfProtection(req: Request, _res: Response, next: NextFunction)
     return next();
   }
 
-  // If request is purely API token via Authorization header (without refresh cookie), bypass CSRF
+  // If request is purely API token via Authorization header (without auth cookies), bypass CSRF
   const authHeader = req.headers.authorization;
-  const hasAuthCookie = Boolean(req.cookies?.autodesk_refresh || req.cookies?.autodesk_csrf);
+  const hasAuthCookie = Boolean(
+    req.cookies?.accessToken || req.cookies?.autodesk_refresh || req.cookies?.autodesk_csrf,
+  );
 
   // If client relies on cookie authentication, enforce CSRF
   if (hasAuthCookie || !authHeader) {

@@ -9,6 +9,8 @@ build/
 coverage/
 .turbo/
 *.tsbuildinfo
+playwright-report/
+test-results/
 
 # Environment variables & secrets (NEVER commit secrets)
 .env
