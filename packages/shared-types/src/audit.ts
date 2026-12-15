@@ -1,3 +1,5 @@
+import type { UserRole } from './user.js';
+
 export type AuditAction =
   | 'AUTH_LOGIN_SUCCESS'
   | 'AUTH_LOGIN_FAILURE'
@@ -65,11 +67,15 @@ export type AuditAction =
   | 'VAULT_DOC_ARCHIVE'
   | 'VAULT_DOC_RESTORE'
   | 'VAULT_DOC_DELETE'
+  | 'AUDIT_LOG_EXPORT'
   | 'DOCUMENT_ACCESS';
+
+export type AuditResultStatus = 'SUCCESS' | 'FAILURE';
 
 export interface AuditLogEntry {
   id: string;
   action: AuditAction;
+  status?: AuditResultStatus;
   performedByUserId: string;
   targetEntity: string;
   targetEntityId: string;
@@ -77,4 +83,44 @@ export interface AuditLogEntry {
   userAgent?: string;
   metadata?: Record<string, unknown>;
   timestamp: string;
+}
+
+export interface SecurityAuditActor {
+  id: string;
+  name: string;
+  email?: string;
+  role?: UserRole;
+  isDeleted?: boolean;
+}
+
+export interface SecurityAuditLogView {
+  id: string;
+  action: AuditAction;
+  resultStatus: AuditResultStatus;
+  actor: SecurityAuditActor;
+  targetEntity: string;
+  targetEntityId: string;
+  ipAddress?: string;
+  userAgent?: string;
+  metadata?: Record<string, unknown>;
+  timestamp: string;
+}
+
+export interface SecurityAuditSummary {
+  totalEvents: number;
+  failedLogins: number;
+  successfulLogins: number;
+  tokenReuseAlerts: number;
+  securityAlerts: number;
+  userManagementEvents: number;
+  customerKycDocEvents: number;
+  vehicleDocEvents: number;
+  vaultDocEvents: {
+    uploads: number;
+    downloads: number;
+    reviews: number;
+    archivesRestores: number;
+    deletions: number;
+  };
+  recentSensitiveActions: SecurityAuditLogView[];
 }

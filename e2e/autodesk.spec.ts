@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, request as playwrightRequest } from '@playwright/test';
 import mongoose from 'mongoose';
 import fs from 'fs';
 
@@ -102,7 +102,7 @@ test.describe.serial('AutoDesk DMS Full Browser E2E Suite (Modules 01–05)', ()
     await expect(customersSidebarBtn).toHaveClass(/bg-brand-50/);
   });
 
-  test('3. Inventory operations, Installment Sale creation, Invoice PDF download, Financing Plan selector, EMI collection, Receipt PDF, and Staff RBAC', async ({
+  test('3. Inventory operations, Installment Sale creation, Invoice PDF download, Financing Plan selector, EMI collection, Receipt PDF, Vault, Security Audit, and Staff/Manager RBAC', async ({
     page,
   }) => {
     await page.goto('/');
@@ -292,10 +292,47 @@ test.describe.serial('AutoDesk DMS Full Browser E2E Suite (Modules 01–05)', ()
       .getByRole('dialog')
       .getByRole('button', { name: /Confirm Restore/i })
       .click();
+    await expect(page.getByText(/restored from archive/i)).toBeVisible();
     await page.locator('#vault-archive-filter').selectOption('ACTIVE');
     await expect(page.getByText('sultanpur-trade-license.pdf').first()).toBeVisible();
 
-    // G. Create STAFF user, Logout, and verify STAFF RBAC restrictions
+    // F3. Module 06C: Security Audit Dashboard, Filters, Details Modal & CSV Export (ADMIN)
+    await page
+      .locator('aside')
+      .getByRole('button', { name: /Security Audit/i })
+      .click();
+    await expect(page.getByText('Security Audit Logs')).toBeVisible();
+    await expect(page.getByText('Total Events')).toBeVisible();
+    await expect(page.getByText('Failed Logins')).toBeVisible();
+    await expect(page.getByText('Security Alerts')).toBeVisible();
+
+    // Apply action filter for Vault upload
+    await page.getByLabel('Filter by action').selectOption('VAULT_DOC_UPLOAD');
+    await expect(page.locator('table').getByText('VAULT_DOC_UPLOAD').first()).toBeVisible();
+
+    // Open audit event details modal
+    await page
+      .getByRole('button', { name: /Inspect audit /i })
+      .first()
+      .click();
+    await expect(page.getByText('Redacted Metadata Payload')).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    // Clear filter and export CSV
+    await page.getByLabel('Filter by action').selectOption('');
+    const csvDownloadPromise = page.waitForEvent('download');
+    await page.getByRole('button', { name: /Export CSV/i }).click();
+    const csvDownload = await csvDownloadPromise;
+    expect(csvDownload.suggestedFilename()).toMatch(/^autodesk-security-audit-.*\.csv$/);
+    const csvPath = await csvDownload.path();
+    expect(csvPath).toBeTruthy();
+    if (csvPath) {
+      const csvText = fs.readFileSync(csvPath, 'utf-8');
+      expect(csvText).toContain('Audit ID');
+      expect(csvText).toContain('Action');
+    }
+
+    // G. Create STAFF & MANAGER users, Logout, and verify RBAC restrictions
     await page.getByRole('button', { name: /User Management/i }).click();
     await page.getByRole('button', { name: /Add Staff Member/i }).click();
     await page.getByPlaceholder('e.g. Amit Sharma').fill('Amit Staff');
@@ -312,8 +349,52 @@ test.describe.serial('AutoDesk DMS Full Browser E2E Suite (Modules 01–05)', ()
       .click();
     await expect(page.getByText('Amit Staff', { exact: true })).toBeVisible();
 
+    // Also create MANAGER user to verify MANAGER RBAC on Security Audit
+    await page.getByRole('button', { name: /Add Staff Member/i }).click();
+    const managerDialog = page.getByRole('dialog');
+    await managerDialog.getByPlaceholder('e.g. Amit Sharma').fill('Priya Manager');
+    await managerDialog
+      .getByPlaceholder('amit.sharma@autodesk-sultanpur.in')
+      .fill('manager@autodesk-sultanpur.in');
+    await managerDialog.getByPlaceholder('9876543210').fill('9000022222');
+    await managerDialog.locator('select').selectOption('MANAGER');
+    await managerDialog
+      .getByPlaceholder('At least 8 chars with uppercase, lowercase, digit & symbol')
+      .fill('ManagerPass@2026!');
+    await managerDialog.getByRole('button', { name: /Create Account/i }).click();
+    await expect(page.getByText('Priya Manager', { exact: true })).toBeVisible();
+
     // Logout from protected route redirects immediately to Login page
     await page.getByRole('button', { name: 'Sign out' }).click();
+    await expect(page.getByText('Sign In to Your Account')).toBeVisible();
+
+    // Sign in as MANAGER and verify no Security Audit access in UI or direct API
+    await page
+      .getByPlaceholder('e.g. staff@autodesk-sultanpur.in')
+      .fill('manager@autodesk-sultanpur.in');
+    await page.getByPlaceholder('••••••••••••').fill('ManagerPass@2026!');
+    await page.getByRole('button', { name: 'Sign In', exact: true }).click();
+    await expect(page.getByText('Priya Manager', { exact: true })).toBeVisible();
+    await expect(
+      page.locator('aside').getByRole('button', { name: /Security Audit/i }),
+    ).toHaveCount(0);
+
+    const isolatedApi = await playwrightRequest.newContext();
+    try {
+      const mgrLoginRes = await isolatedApi.post('http://localhost:5055/api/v1/auth/login', {
+        data: { email: 'manager@autodesk-sultanpur.in', password: 'ManagerPass@2026!' },
+      });
+      const mgrToken = (await mgrLoginRes.json()).data.accessToken as string;
+      const mgrAuditRes = await isolatedApi.get('http://localhost:5055/api/v1/audit/security', {
+        headers: { Authorization: `Bearer ${mgrToken}` },
+      });
+      expect(mgrAuditRes.status()).toBe(403);
+    } finally {
+      await isolatedApi.dispose();
+    }
+
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await page.getByRole('button', { name: 'Staff Sign In' }).click();
     await expect(page.getByText('Sign In to Your Account')).toBeVisible();
 
     // Sign in as STAFF
@@ -345,5 +426,23 @@ test.describe.serial('AutoDesk DMS Full Browser E2E Suite (Modules 01–05)', ()
     await expect(page.getByRole('button', { name: /Review DOC-/i })).toHaveCount(0);
     await expect(page.getByRole('button', { name: /Archive DOC-/i })).toHaveCount(0);
     await expect(page.getByRole('button', { name: /Delete DOC-/i })).toHaveCount(0);
+
+    // Verify STAFF cannot see Security Audit link or call Security Audit API directly (403)
+    await expect(
+      page.locator('aside').getByRole('button', { name: /Security Audit/i }),
+    ).toHaveCount(0);
+    const staffApi = await playwrightRequest.newContext();
+    try {
+      const staffLoginRes = await staffApi.post('http://localhost:5055/api/v1/auth/login', {
+        data: { email: 'staff@autodesk-sultanpur.in', password: 'StaffPass@2026!' },
+      });
+      const staffToken = (await staffLoginRes.json()).data.accessToken as string;
+      const staffAuditRes = await staffApi.get('http://localhost:5055/api/v1/audit/security', {
+        headers: { Authorization: `Bearer ${staffToken}` },
+      });
+      expect(staffAuditRes.status()).toBe(403);
+    } finally {
+      await staffApi.dispose();
+    }
   });
 });

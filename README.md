@@ -253,17 +253,26 @@ autodesk/
 
 ### Centralized Document Vault (Module 06B)
 
-| Method   | Endpoint                         | Auth / Access              | Description                                                                |
-| -------- | -------------------------------- | -------------------------- | -------------------------------------------------------------------------- |
-| `GET`    | `/vault/documents/summary`       | All Staff                  | Live KPI summary across Central Vault, Customer KYC & Vehicle documents    |
-| `GET`    | `/vault/documents`               | All Staff                  | Unified search, category/status/source/date/archive filters & pagination   |
-| `POST`   | `/vault/documents`               | All Staff (CSRF)           | Encrypted S3 upload with magic-byte check, SHA-256 deduplication & links   |
-| `GET`    | `/vault/documents/:id`           | All Staff (IDOR-guarded)   | Document metadata detail & full review history across unified sources      |
-| `GET`    | `/vault/documents/:id/download`  | All Staff (IDOR-guarded)   | Short-lived signed S3 download URL (excludes archived documents)           |
-| `PATCH`  | `/vault/documents/:id/status`    | ADMIN / MANAGER (CSRF)     | Review decision (`UNDER_REVIEW`, `APPROVED`, `REJECTED`, `EXPIRED`)        |
-| `PATCH`  | `/vault/documents/:id/archive`   | ADMIN / MANAGER (CSRF)     | Soft-archive document without deleting underlying record                   |
-| `PATCH`  | `/vault/documents/:id/restore`   | ADMIN / MANAGER (CSRF)     | Restore previously archived document                                       |
-| `DELETE` | `/vault/documents/:id`           | ADMIN (CSRF)               | Permanently delete database record and encrypted S3 object                 |
+| Method   | Endpoint                        | Auth / Access            | Description                                                              |
+| -------- | ------------------------------- | ------------------------ | ------------------------------------------------------------------------ |
+| `GET`    | `/vault/documents/summary`      | All Staff                | Live KPI summary across Central Vault, Customer KYC & Vehicle documents  |
+| `GET`    | `/vault/documents`              | All Staff                | Unified search, category/status/source/date/archive filters & pagination |
+| `POST`   | `/vault/documents`              | All Staff (CSRF)         | Encrypted S3 upload with magic-byte check, SHA-256 deduplication & links |
+| `GET`    | `/vault/documents/:id`          | All Staff (IDOR-guarded) | Document metadata detail & full review history across unified sources    |
+| `GET`    | `/vault/documents/:id/download` | All Staff (IDOR-guarded) | Short-lived signed S3 download URL (excludes archived documents)         |
+| `PATCH`  | `/vault/documents/:id/status`   | ADMIN / MANAGER (CSRF)   | Review decision (`UNDER_REVIEW`, `APPROVED`, `REJECTED`, `EXPIRED`)      |
+| `PATCH`  | `/vault/documents/:id/archive`  | ADMIN / MANAGER (CSRF)   | Soft-archive document without deleting underlying record                 |
+| `PATCH`  | `/vault/documents/:id/restore`  | ADMIN / MANAGER (CSRF)   | Restore previously archived document                                     |
+| `DELETE` | `/vault/documents/:id`          | ADMIN (CSRF)             | Permanently delete database record and encrypted S3 object               |
+
+### Security Audit Logs (Module 06C — ADMIN-only)
+
+| Method | Endpoint                  | Auth / Access        | Description                                                             |
+| ------ | ------------------------- | -------------------- | ----------------------------------------------------------------------- |
+| `GET`  | `/audit/security/summary` | ADMIN (`audit:read`) | Live MongoDB aggregation KPIs & recent security-sensitive actions       |
+| `GET`  | `/audit/security`         | ADMIN (`audit:read`) | Paginated, filterable, sortable, redacted security audit trail          |
+| `GET`  | `/audit/security/:id`     | ADMIN (`audit:read`) | Single security audit record with safe actor details & redacted payload |
+| `GET`  | `/audit/security/export`  | ADMIN (`audit:read`) | Formula-injection-safe CSV export with `AUDIT_LOG_EXPORT` audit trail   |
 
 ---
 
@@ -313,7 +322,7 @@ npm run build
 # 4. Initialize Dealership Owner
 npm run bootstrap:owner
 
-# 5. Run Automated Verification Tests (180 Vitest tests across 21 suites)
+# 5. Run Automated Verification Tests (189 Vitest tests across 23 suites)
 npm test
 
 # 6. Run Real Browser E2E Suite (Playwright Chrome)
@@ -333,4 +342,4 @@ npm run dev
 - [x] **Module 03: Auto & E-Rickshaw Inventory Management** (Complete & Verified)
 - [x] **Module 04: Sales Invoicing & Tax Calculation** (Complete & Verified)
 - [x] **Module 05: Financing, Down Payments & Installments (EMI)** (Complete & Verified)
-- [ ] **Module 06: Encrypted Document Vault & Audit Logs** (Phases 06A S3 Hardening & 06B Centralized Document Vault Complete; Phases 06C–06D pending)
+- [ ] **Module 06: Encrypted Document Vault & Audit Logs** (Phases 06A S3 Hardening, 06B Document Vault & 06C Security Audit Dashboard Complete; Phase 06D Financial Audit UI viewer pending)

@@ -19,6 +19,7 @@ import {
   financeRouter,
 } from './modules/finance/finance.routes.js';
 import { vaultRoutes } from './modules/vault/vault.routes.js';
+import { auditRoutes } from './modules/audit/audit.routes.js';
 import { NotFoundError } from './utils/apiError.js';
 
 export function createApp(): Express {
@@ -77,6 +78,9 @@ export function createApp(): Express {
 
   // Module 06B: Centralized Document Vault Routes
   app.use(`${config.API_PREFIX}/vault/documents`, vaultRoutes);
+
+  // Module 06C: Security Audit Log Routes (ADMIN-only)
+  app.use(`${config.API_PREFIX}/audit`, auditRoutes);
 
   // Root redirect / basic info
   app.get('/', (_req, res) => {

@@ -1,5 +1,7 @@
 import React from 'react';
+import { hasPermission } from '@autodesk/shared-types';
 import {
+  ShieldAlert,
   Activity,
   Layers,
   LayoutDashboard,
@@ -58,6 +60,16 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab }) => {
             id: 'users',
             label: 'User Management',
             icon: <Users className="w-4 h-4" />,
+            badge: 'ADMIN',
+          },
+        ]
+      : []),
+    ...(isAuthenticated && user && hasPermission(user.role, 'audit:read')
+      ? [
+          {
+            id: 'security-audit',
+            label: 'Security Audit',
+            icon: <ShieldAlert className="w-4 h-4" />,
             badge: 'ADMIN',
           },
         ]
@@ -163,10 +175,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab }) => {
 
   const futureModules = [
     {
-      id: 'audit-logs',
-      label: 'Security & Audit Logs',
+      id: 'financial-audit',
+      label: 'Financial Audit Logs',
       icon: <Shield className="w-4 h-4" />,
-      tag: 'Phase 06C',
+      tag: 'Phase 06D',
     },
   ];
 

@@ -230,10 +230,15 @@
 
 ## Automated Test Results
 
-### Summary: 21 Vitest Suites (180 Tests Passed) + 1 Playwright E2E Suite (3 End-to-End Chrome Workflows Passed) — 100% Pass Rate
+### Summary: 23 Vitest Suites (189 Tests Passed) + 1 Playwright E2E Suite (3 End-to-End Chrome Workflows Passed) — 100% Pass Rate
 
-#### Backend API Suite (`services/api`) — 126 Tests Passed:
+#### Backend API Suite (`services/api`) — 131 Tests Passed:
 
+- `src/tests/audit.test.ts` (5 tests passed — Module 06C):
+  - Enforces ADMIN-only `audit:read` authorization across `/audit/security`, `/audit/security/summary`, `/audit/security/export`, and `/audit/security/:id` (401 unauthenticated, 403 STAFF & MANAGER).
+  - Server-side pagination, sorting, date ranges, filters (`action`, `performedByUserId`, `targetEntity`, `targetEntityId`, `status`, `search`), and graceful deleted/anonymous actor hydration.
+  - Live MongoDB `$facet` summary aggregation across auth failures, token reuse, user management, Customer KYC, Vehicle, and Vault events.
+  - Recursive sensitive metadata redaction (`password`, `refreshToken`, `csrfToken`, `signedUrl`, `aadhaarNumber`, `panNumber`, `storageKey`), CSV formula-injection neutralization, RFC 4180 escaping, non-recursive `AUDIT_LOG_EXPORT` logging, and append-only Mongoose/HTTP immutability.
 - `src/tests/vault.test.ts` (7 tests passed — Module 06B):
   - Valid PDF/PNG/JPEG vault uploads with server `DOC-YYYYMMDD-XXXXXX` codes, SHA-256 duplicate detection (`allowDuplicate` override), magic-byte/extension/size rejection, and atomic S3 cleanup on DB write failure.
   - Unified live aggregation across `VaultDocument`, `CustomerDocument` (Customer KYC), and `VehicleDocument` preserving existing document IDs, checksums, and storage keys without duplication.
@@ -360,8 +365,11 @@
     - 404 standard error envelope.
     - API root service descriptor.
 
-#### Frontend Web Suite (`apps/web`) — 54 Tests Passed:
+#### Frontend Web Suite (`apps/web`) — 58 Tests Passed:
 
+- `src/tests/audit.test.tsx` (4 RTL + jsdom & validation tests passed):
+  - `securityAuditQuerySchema` and `securityAuditExportQuerySchema` validation plus ADMIN-only `audit:read` RBAC checks.
+  - `SecurityAuditPage` access denial for MANAGER/STAFF (with zero API calls fired), live KPI dashboard rendering, expandable metadata inspector, details modal, CSV export trigger, pagination, empty, and error states.
 - `src/tests/vault.test.tsx` (4 RTL + jsdom & validation tests passed):
   - `vaultDocumentUploadBodySchema`, `vaultDocumentReviewSchema`, and `vaultDocumentQuerySchema` validation.
   - Centralized RBAC permissions (`documents:read`, `documents:upload`, `documents:review`, `documents:archive`, `documents:delete`) for `ADMIN`, `MANAGER`, and `STAFF`.
@@ -416,7 +424,7 @@
 
 1. Owner bootstrap, invalid/valid login, `localStorage` absence, page reload session persistence via HttpOnly cookies, and transparent token refresh on missing/expired `accessToken`.
 2. Customer registration, `Sidebar` active-state regression verification, and `CustomerDetailPage` live sales/financing/payment integration.
-3. End-to-end Supplier → Vehicle Model → Direct Stock Intake → Installment Sale Creation & Confirmation → Tax Invoice PDF Download (`%PDF` verified) → Financing Plan Searchable Selector → EMI Payment Collection → Payment Receipt PDF Download (`%PDF` verified) → Encrypted S3 Document Vault Upload, Approval, Archive & Restore → Staff User Creation, Logout & RBAC Verification (including STAFF Vault UI restrictions).
+3. End-to-end Supplier → Vehicle Model → Direct Stock Intake → Installment Sale Creation & Confirmation → Tax Invoice PDF Download (`%PDF` verified) → Financing Plan Searchable Selector → EMI Payment Collection → Payment Receipt PDF Download (`%PDF` verified) → Encrypted S3 Document Vault Upload, Approval, Archive & Restore → Admin Security Audit Dashboard, Filters, Details Modal & CSV Export → Manager/Staff Creation, Logout & RBAC Verification (UI + direct API 403 checks).
 
 ---
 
@@ -431,7 +439,7 @@
 ## Known External Dependencies & Limitations
 
 1. **Production SMTP/SES Email Provider**: Password reset emails in development and test mode are captured safely in an in-memory outbox (`EmailService.getMockOutbox()`). Real SMTP/AWS SES integration is pending for production.
-2. **S3 Credentials Required for Live Uploads (Phase 06A & 06B Implemented)**: `@aws-sdk/client-s3` and `@aws-sdk/s3-request-presigner` are wired for AWS S3, Cloudflare R2, and MinIO with `AES256`/`aws:kms` encryption and `HeadBucketCommand` checks, powering the unified Centralized Document Vault (`/vault/documents` and `DocumentVaultPage`); live non-test environments refuse fake uploads (`503 STORAGE_NOT_CONFIGURED`) until real S3-compatible credentials are configured. Security & Financial Audit Log UI viewers remain in Phases 06C–06D.
+2. **S3 Credentials Required for Live Uploads (Phases 06A–06C Implemented)**: `@aws-sdk/client-s3` and `@aws-sdk/s3-request-presigner` are wired for AWS S3, Cloudflare R2, and MinIO with `AES256`/`aws:kms` encryption and `HeadBucketCommand` checks, powering the unified Centralized Document Vault (`/vault/documents` and `DocumentVaultPage`); live non-test environments refuse fake uploads (`503 STORAGE_NOT_CONFIGURED`) until real S3-compatible credentials are configured. Security Audit Logs (`/audit/security` & `SecurityAuditPage`) are complete; dedicated Financial Audit Log viewer UI remains in Phase 06D.
 3. **Background Job Scheduling**: `SalesService.checkAndReleaseExpiredReservations()` and `InstallmentSchedulerService.checkAndMarkOverdueInstallments()` are implemented and exposed via manual API triggers; automatic interval/cron registration on API startup is still pending.
 
 ---
@@ -443,4 +451,4 @@
 - [x] **Module 03**: Rickshaw Inventory & Supplier Management (Completed & Verified).
 - [x] **Module 04**: Sales Management, Vehicle Assignment & GST Invoicing (Completed & Verified).
 - [x] **Module 05**: Financing, Down Payments, EMI/Installments & Payment Receipts (Completed & Verified).
-- [ ] **Module 06**: Encrypted Document Vault & Dealership Audit Logs (**Phases 06A S3 Hardening & 06B Centralized Document Vault Complete**; Phases 06C–06D Audit Log viewers pending).
+- [ ] **Module 06**: Encrypted Document Vault & Dealership Audit Logs (**Phases 06A S3 Hardening, 06B Centralized Document Vault & 06C Security Audit Dashboard Complete**; Phase 06D Financial Audit UI viewer pending).

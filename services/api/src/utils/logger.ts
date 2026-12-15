@@ -17,6 +17,7 @@ const SENSITIVE_KEY_PATTERNS = [
   /filecontent/i,
   /base64/i,
   /cookie/i,
+  /csrf/i,
   /apikey/i,
   /accesskey/i,
   /secretkey/i,

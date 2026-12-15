@@ -1,5 +1,7 @@
 import React from 'react';
+import { hasPermission } from '@autodesk/shared-types';
 import {
+  ShieldAlert,
   X,
   LayoutDashboard,
   Activity,
@@ -104,6 +106,15 @@ export const MobileNav: React.FC<MobileNavProps> = ({
             label: 'Encrypted S3 Vault',
             icon: <Lock className="w-5 h-5" />,
           },
+          ...(user && hasPermission(user.role, 'audit:read')
+            ? [
+                {
+                  id: 'security-audit',
+                  label: 'Security Audit',
+                  icon: <ShieldAlert className="w-5 h-5" />,
+                },
+              ]
+            : []),
         ]
       : []),
   ];

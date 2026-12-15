@@ -35,6 +35,8 @@ import type {
   VaultDocumentSummary,
   VaultDocumentDetail,
   VaultSummaryStats,
+  SecurityAuditLogView,
+  SecurityAuditSummary,
 } from '@autodesk/shared-types';
 import type {
   LoginInput,
@@ -83,6 +85,8 @@ import type {
   PaymentQueryInput,
   VaultDocumentQuery,
   VaultDocumentReviewInput,
+  SecurityAuditQueryInput,
+  SecurityAuditSummaryQueryInput,
 } from '@autodesk/validation';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1';
@@ -1368,6 +1372,70 @@ export async function deleteVaultDocumentApi(
     method: 'DELETE',
   });
   return res.data;
+}
+
+// ── Module 06C: Security Audit Log APIs (ADMIN-only) ────────────────────────
+
+function buildSecurityAuditParams(query: Partial<SecurityAuditQueryInput>): string {
+  const params = new URLSearchParams();
+  if (query.action) params.append('action', query.action);
+  if (query.performedByUserId) params.append('performedByUserId', query.performedByUserId);
+  if (query.targetEntity) params.append('targetEntity', query.targetEntity);
+  if (query.targetEntityId) params.append('targetEntityId', query.targetEntityId);
+  if (query.startDate) params.append('startDate', query.startDate);
+  if (query.endDate) params.append('endDate', query.endDate);
+  if (query.status) params.append('status', query.status);
+  if (query.search) params.append('search', query.search);
+  if (query.sortBy) params.append('sortBy', query.sortBy);
+  if (query.sortOrder) params.append('sortOrder', query.sortOrder);
+  if (query.page) params.append('page', String(query.page));
+  if (query.limit) params.append('limit', String(query.limit));
+  return params.toString() ? `?${params.toString()}` : '';
+}
+
+export async function getSecurityAuditSummaryApi(
+  query: Partial<SecurityAuditSummaryQueryInput> = {},
+): Promise<SecurityAuditSummary> {
+  const params = new URLSearchParams();
+  if (query.startDate) params.append('startDate', query.startDate);
+  if (query.endDate) params.append('endDate', query.endDate);
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const res = await apiFetch<SecurityAuditSummary>(`/audit/security/summary${qs}`);
+  return res.data;
+}
+
+export async function listSecurityAuditLogsApi(
+  query: Partial<SecurityAuditQueryInput> = {},
+): Promise<{
+  items: SecurityAuditLogView[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}> {
+  const qs = buildSecurityAuditParams(query);
+  const res = await apiFetch<{
+    items: SecurityAuditLogView[];
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+  }>(`/audit/security${qs}`);
+  return res.data;
+}
+
+export async function getSecurityAuditLogByIdApi(id: string): Promise<SecurityAuditLogView> {
+  const res = await apiFetch<SecurityAuditLogView>(`/audit/security/${id}`);
+  return res.data;
+}
+
+export async function exportSecurityAuditCsvApi(
+  query: Partial<SecurityAuditQueryInput> = {},
+): Promise<void> {
+  const qs = buildSecurityAuditParams({ ...query, page: undefined, limit: 1000 });
+  const blob = await authenticatedBlobFetch(`/audit/security/export${qs}`);
+  const stamp = new Date().toISOString().slice(0, 10);
+  triggerBrowserDownload(blob, `autodesk-security-audit-${stamp}.csv`);
 }
 
 export { API_BASE_URL };
