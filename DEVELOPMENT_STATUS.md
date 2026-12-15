@@ -468,6 +468,7 @@ See full operational artifacts:
 - [Deployment Runbook](./docs/DEPLOYMENT_RUNBOOK.md)
 - [Backup & Recovery Runbook](./docs/BACKUP_AND_RECOVERY_RUNBOOK.md)
 - [Staging Verification Report](./docs/STAGING_VERIFICATION_REPORT.md)
+- [Staging Acceptance Report (Phase 08)](./docs/STAGING_ACCEPTANCE_REPORT.md)
 - [Production Go / No-Go Checklist](./docs/PRODUCTION_GO_NO_GO_CHECKLIST.md)
 
 1. **MongoDB Atlas Replica-Set & Cloud PITR Backup (`BLOCKED`)**: Production requires replica-set/mongos transactions (`verifyReplicaSetSupport()`) and Atlas PITR continuous backups; local dev daemon is `standalone`. Local isolated `mongodump` + `mongorestore` drill (`npm run verify:restore-drill`) passed in `3,452 ms` with 100% collection/index/financial reconciliation; Atlas PITR drill awaits staging Atlas provisioning.
@@ -488,3 +489,4 @@ See full operational artifacts:
 - [x] **Phase 07A**: Critical Security & Financial Integrity Patch Sprint (**Completed & Verified**: CRITICAL-01..03, HIGH-01..04, HIGH-07 resolved & regression-tested).
 - [x] **Phase 07B**: Production Operations, Automation & Infrastructure Readiness (**Completed & Verified**: HIGH-05 Scheduler & Distributed Locks, HIGH-06 SMTP/SES Email Provider, MEDIUM-01 DB Startup/Readiness/Shutdown Safety, MEDIUM-02 Frontend API Timeouts & Payment Timeout Reconciliation, MEDIUM-04 Route Code Splitting).
 - [ ] **Phase 07C**: Live Infrastructure Verification, Cloud Backup Drills & Legal/GST Sign-off (**Verification Harness & Runbooks Complete; Current Verdict: NO-GO** — live cloud Atlas/S3/SES credentials & CA approval blocked).
+- [ ] **Phase 08**: Controlled Staging Deployment & Operational Acceptance (**Staging Decision: NOT ACCEPTED / `BLOCKED`** — awaiting external Atlas replica-set, private S3/R2/MinIO bucket, SMTP/SES staging credentials, two staging API instances, and owner/CA GST approvals).
