@@ -6,6 +6,17 @@ import type {
 } from '@autodesk/shared-types';
 
 export interface ICustomerDocument extends Document {
+  reviewHistory?: Array<{
+    status: string;
+    reviewedBy: mongoose.Types.ObjectId;
+    reviewedAt: Date;
+    remarks?: string;
+  }>;
+  isArchived: boolean;
+  archivedAt?: Date;
+  archivedBy?: mongoose.Types.ObjectId;
+  restoredAt?: Date;
+  restoredBy?: mongoose.Types.ObjectId;
   customerId: mongoose.Types.ObjectId;
   documentType: CustomerDocumentType;
   originalFileName: string;
@@ -100,7 +111,24 @@ const customerDocumentSchema = new Schema<ICustomerDocument>(
   },
 );
 
+customerDocumentSchema.add({
+  reviewHistory: [
+    {
+      status: { type: String, required: true },
+      reviewedBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+      reviewedAt: { type: Date, required: true },
+      remarks: { type: String, trim: true },
+    },
+  ],
+  isArchived: { type: Boolean, default: false, index: true },
+  archivedAt: { type: Date },
+  archivedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+  restoredAt: { type: Date },
+  restoredBy: { type: Schema.Types.ObjectId, ref: 'User' },
+});
+
 customerDocumentSchema.index({ customerId: 1, createdAt: -1 });
+customerDocumentSchema.index({ isArchived: 1, documentStatus: 1, uploadedAt: -1 });
 
 interface PopulatedUserRef {
   _id: mongoose.Types.ObjectId;

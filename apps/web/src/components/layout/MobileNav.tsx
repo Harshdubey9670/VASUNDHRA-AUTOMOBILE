@@ -13,6 +13,7 @@ import {
   IndianRupee,
   FileCheck2,
   AlertTriangle,
+  Lock,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
@@ -98,6 +99,11 @@ export const MobileNav: React.FC<MobileNavProps> = ({
                 },
               ]
             : []),
+          {
+            id: 'documents',
+            label: 'Encrypted S3 Vault',
+            icon: <Lock className="w-5 h-5" />,
+          },
         ]
       : []),
   ];
@@ -151,7 +157,9 @@ export const MobileNav: React.FC<MobileNavProps> = ({
                 Dealership Registry
               </div>
               {dealershipItems.map((item) => {
-                const isActive = activeTab === item.id || activeTab === 'customer-detail';
+                const isActive =
+                  activeTab === item.id ||
+                  (item.id === 'customers' && activeTab === 'customer-detail');
                 return (
                   <button
                     key={item.id}

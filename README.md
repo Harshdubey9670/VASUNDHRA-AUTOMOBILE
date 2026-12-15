@@ -237,6 +237,34 @@ autodesk/
 | `GET`   | `/finance/overdue-report`          | ADMIN / MANAGER        | Overdue installment recovery report with customer contact details            |
 | `POST`  | `/finance/scheduler/overdue-check` | ADMIN (CSRF)           | Run idempotent overdue installment & plan status synchronization job         |
 
+### Centralized Document Vault (Module 06B)
+
+| Method   | Endpoint                        | Auth / Access            | Description                                                              |
+| -------- | ------------------------------- | ------------------------ | ------------------------------------------------------------------------ |
+| `GET`    | `/vault/documents/summary`      | All Staff                | Live KPI summary across Central Vault, Customer KYC & Vehicle documents  |
+| `GET`    | `/vault/documents`              | All Staff                | Unified search, category/status/source/date/archive filters & pagination |
+| `POST`   | `/vault/documents`              | All Staff (CSRF)         | Encrypted S3 upload with magic-byte check, SHA-256 deduplication & links |
+| `GET`    | `/vault/documents/:id`          | All Staff (IDOR-guarded) | Document metadata detail & full review history across unified sources    |
+| `GET`    | `/vault/documents/:id/download` | All Staff (IDOR-guarded) | Short-lived signed S3 download URL (excludes archived documents)         |
+| `PATCH`  | `/vault/documents/:id/status`   | ADMIN / MANAGER (CSRF)   | Review decision (`UNDER_REVIEW`, `APPROVED`, `REJECTED`, `EXPIRED`)      |
+| `PATCH`  | `/vault/documents/:id/archive`  | ADMIN / MANAGER (CSRF)   | Soft-archive document without deleting underlying record                 |
+| `PATCH`  | `/vault/documents/:id/restore`  | ADMIN / MANAGER (CSRF)   | Restore previously archived document                                     |
+| `DELETE` | `/vault/documents/:id`          | ADMIN (CSRF)             | Permanently delete database record and encrypted S3 object               |
+
+### Centralized Document Vault (Module 06B)
+
+| Method   | Endpoint                         | Auth / Access              | Description                                                                |
+| -------- | -------------------------------- | -------------------------- | -------------------------------------------------------------------------- |
+| `GET`    | `/vault/documents/summary`       | All Staff                  | Live KPI summary across Central Vault, Customer KYC & Vehicle documents    |
+| `GET`    | `/vault/documents`               | All Staff                  | Unified search, category/status/source/date/archive filters & pagination   |
+| `POST`   | `/vault/documents`               | All Staff (CSRF)           | Encrypted S3 upload with magic-byte check, SHA-256 deduplication & links   |
+| `GET`    | `/vault/documents/:id`           | All Staff (IDOR-guarded)   | Document metadata detail & full review history across unified sources      |
+| `GET`    | `/vault/documents/:id/download`  | All Staff (IDOR-guarded)   | Short-lived signed S3 download URL (excludes archived documents)           |
+| `PATCH`  | `/vault/documents/:id/status`    | ADMIN / MANAGER (CSRF)     | Review decision (`UNDER_REVIEW`, `APPROVED`, `REJECTED`, `EXPIRED`)        |
+| `PATCH`  | `/vault/documents/:id/archive`   | ADMIN / MANAGER (CSRF)     | Soft-archive document without deleting underlying record                   |
+| `PATCH`  | `/vault/documents/:id/restore`   | ADMIN / MANAGER (CSRF)     | Restore previously archived document                                       |
+| `DELETE` | `/vault/documents/:id`           | ADMIN (CSRF)               | Permanently delete database record and encrypted S3 object                 |
+
 ---
 
 ## First Owner Initialization
@@ -285,7 +313,7 @@ npm run build
 # 4. Initialize Dealership Owner
 npm run bootstrap:owner
 
-# 5. Run Automated Verification Tests (169 Vitest tests across 19 suites)
+# 5. Run Automated Verification Tests (180 Vitest tests across 21 suites)
 npm test
 
 # 6. Run Real Browser E2E Suite (Playwright Chrome)
@@ -305,4 +333,4 @@ npm run dev
 - [x] **Module 03: Auto & E-Rickshaw Inventory Management** (Complete & Verified)
 - [x] **Module 04: Sales Invoicing & Tax Calculation** (Complete & Verified)
 - [x] **Module 05: Financing, Down Payments & Installments (EMI)** (Complete & Verified)
-- [ ] **Module 06: Encrypted Document Vault & Audit Logs**
+- [ ] **Module 06: Encrypted Document Vault & Audit Logs** (Phases 06A S3 Hardening & 06B Centralized Document Vault Complete; Phases 06C–06D pending)

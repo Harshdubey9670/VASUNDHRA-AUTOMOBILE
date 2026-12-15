@@ -927,7 +927,10 @@ export class InventoryService {
       StockMovement.find({ vehicleInventoryId: vehicle._id })
         .populate('changedBy', 'name email role')
         .sort({ timestamp: -1 }),
-      VehicleDocument.find({ vehicleInventoryId: vehicle._id })
+      VehicleDocument.find({
+        vehicleInventoryId: vehicle._id,
+        isArchived: { $ne: true },
+      })
         .populate('uploadedBy', 'name email role')
         .sort({ uploadedAt: -1 }),
     ]);

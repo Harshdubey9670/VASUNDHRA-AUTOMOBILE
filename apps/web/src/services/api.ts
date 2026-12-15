@@ -31,6 +31,10 @@ import type {
   FinancialDashboardSummary,
   DailyCollectionReportItem,
   OverdueInstallmentReportItem,
+  VaultDocumentSource,
+  VaultDocumentSummary,
+  VaultDocumentDetail,
+  VaultSummaryStats,
 } from '@autodesk/shared-types';
 import type {
   LoginInput,
@@ -77,6 +81,8 @@ import type {
   FinancingPlanQueryInput,
   InstallmentQueryInput,
   PaymentQueryInput,
+  VaultDocumentQuery,
+  VaultDocumentReviewInput,
 } from '@autodesk/validation';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1';
@@ -1238,6 +1244,130 @@ export async function downloadPaymentReceiptPdfApi(
 ): Promise<void> {
   const blob = await authenticatedBlobFetch(`/payments/${paymentId}/receipt/download`);
   triggerBrowserDownload(blob, `${receiptNumber}.pdf`);
+}
+
+// ── Module 06B: Centralized Document Vault APIs ─────────────────────────────
+
+export async function getVaultSummaryApi(): Promise<VaultSummaryStats> {
+  const res = await apiFetch<VaultSummaryStats>('/vault/documents/summary');
+  return res.data;
+}
+
+export async function listVaultDocumentsApi(query: Partial<VaultDocumentQuery> = {}): Promise<{
+  items: VaultDocumentSummary[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}> {
+  const params = new URLSearchParams();
+  if (query.search) params.append('search', query.search);
+  if (query.category) params.append('category', query.category);
+  if (query.status) params.append('status', query.status);
+  if (query.source) params.append('source', query.source);
+  if (query.customerId) params.append('customerId', query.customerId);
+  if (query.vehicleInventoryId) params.append('vehicleInventoryId', query.vehicleInventoryId);
+  if (query.saleId) params.append('saleId', query.saleId);
+  if (query.fromDate) params.append('fromDate', query.fromDate);
+  if (query.toDate) params.append('toDate', query.toDate);
+  if (query.expiringWithinDays)
+    params.append('expiringWithinDays', String(query.expiringWithinDays));
+  if (query.archivedFilter) params.append('archivedFilter', query.archivedFilter);
+  if (query.sortBy) params.append('sortBy', query.sortBy);
+  if (query.sortOrder) params.append('sortOrder', query.sortOrder);
+  if (query.page) params.append('page', String(query.page));
+  if (query.limit) params.append('limit', String(query.limit));
+
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const res = await apiFetch<{
+    items: VaultDocumentSummary[];
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+  }>(`/vault/documents${qs}`);
+  return res.data;
+}
+
+export async function uploadVaultDocumentApi(formData: FormData): Promise<VaultDocumentDetail> {
+  const res = await apiFetch<VaultDocumentDetail>('/vault/documents', {
+    method: 'POST',
+    body: formData,
+  });
+  return res.data;
+}
+
+export async function getVaultDocumentByIdApi(
+  id: string,
+  source?: VaultDocumentSource,
+): Promise<VaultDocumentDetail> {
+  const qs = source ? `?source=${encodeURIComponent(source)}` : '';
+  const res = await apiFetch<VaultDocumentDetail>(`/vault/documents/${id}${qs}`);
+  return res.data;
+}
+
+export async function downloadVaultDocumentApi(
+  id: string,
+  source?: VaultDocumentSource,
+): Promise<{ downloadUrl: string; expiresInSeconds: number; document: VaultDocumentDetail }> {
+  const qs = source ? `?source=${encodeURIComponent(source)}` : '';
+  const res = await apiFetch<{
+    downloadUrl: string;
+    expiresInSeconds: number;
+    document: VaultDocumentDetail;
+  }>(`/vault/documents/${id}/download${qs}`);
+  return res.data;
+}
+
+export async function reviewVaultDocumentApi(
+  id: string,
+  input: VaultDocumentReviewInput,
+  source?: VaultDocumentSource,
+): Promise<VaultDocumentDetail> {
+  const qs = source ? `?source=${encodeURIComponent(source)}` : '';
+  const res = await apiFetch<VaultDocumentDetail>(`/vault/documents/${id}/status${qs}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+  return res.data;
+}
+
+export async function archiveVaultDocumentApi(
+  id: string,
+  reason?: string,
+  source?: VaultDocumentSource,
+): Promise<VaultDocumentDetail> {
+  const res = await apiFetch<VaultDocumentDetail>(`/vault/documents/${id}/archive`, {
+    method: 'PATCH',
+    body: JSON.stringify({ reason, source }),
+  });
+  return res.data;
+}
+
+export async function restoreVaultDocumentApi(
+  id: string,
+  source?: VaultDocumentSource,
+): Promise<VaultDocumentDetail> {
+  const res = await apiFetch<VaultDocumentDetail>(`/vault/documents/${id}/restore`, {
+    method: 'PATCH',
+    body: JSON.stringify({ source }),
+  });
+  return res.data;
+}
+
+export async function deleteVaultDocumentApi(
+  id: string,
+  source?: VaultDocumentSource,
+): Promise<{ deletedId: string; documentCode: string; source: VaultDocumentSource }> {
+  const qs = source ? `?source=${encodeURIComponent(source)}` : '';
+  const res = await apiFetch<{
+    deletedId: string;
+    documentCode: string;
+    source: VaultDocumentSource;
+  }>(`/vault/documents/${id}${qs}`, {
+    method: 'DELETE',
+  });
+  return res.data;
 }
 
 export { API_BASE_URL };

@@ -87,6 +87,7 @@ export type Permission =
   | 'documents:read'
   | 'documents:upload'
   | 'documents:review'
+  | 'documents:archive'
   | 'documents:delete';
 
 export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
@@ -144,6 +145,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'documents:read',
     'documents:upload',
     'documents:review',
+    'documents:archive',
     'documents:delete',
   ],
   MANAGER: [
@@ -183,6 +185,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'documents:read',
     'documents:upload',
     'documents:review',
+    'documents:archive',
   ],
   STAFF: [
     'suppliers:read',

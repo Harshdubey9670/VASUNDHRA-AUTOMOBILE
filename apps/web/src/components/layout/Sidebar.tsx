@@ -152,16 +152,21 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab }) => {
                 },
               ]
             : []),
+          {
+            id: 'documents',
+            label: 'Encrypted S3 Vault',
+            icon: <Lock className="w-4 h-4" />,
+          },
         ]
       : []),
   ];
 
   const futureModules = [
     {
-      id: 'documents',
-      label: 'Encrypted S3 Vault',
-      icon: <Lock className="w-4 h-4" />,
-      tag: 'Module 06',
+      id: 'audit-logs',
+      label: 'Security & Audit Logs',
+      icon: <Shield className="w-4 h-4" />,
+      tag: 'Phase 06C',
     },
   ];
 
@@ -325,28 +330,30 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab }) => {
         </div>
 
         {/* Planned Business Modules */}
-        <div className="space-y-1">
-          <div className="px-2 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 flex items-center justify-between">
-            <span>Upcoming Modules</span>
-            <span className="text-[9px] text-amber-600 dark:text-amber-400 font-normal">
-              Pending Modules
-            </span>
-          </div>
-          {futureModules.map((item) => (
-            <div
-              key={item.id}
-              className="w-full flex items-center justify-between px-3 py-2 text-xs font-medium rounded-lg text-slate-400 dark:text-slate-600 cursor-not-allowed select-none opacity-70"
-            >
-              <div className="flex items-center gap-2.5">
-                <span>{item.icon}</span>
-                <span>{item.label}</span>
-              </div>
-              <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800/50 text-slate-400 dark:text-slate-600 border border-dashed border-slate-200 dark:border-slate-800">
-                {item.tag}
+        {futureModules.length > 0 && (
+          <div className="space-y-1">
+            <div className="px-2 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 flex items-center justify-between">
+              <span>Upcoming Modules</span>
+              <span className="text-[9px] text-amber-600 dark:text-amber-400 font-normal">
+                Pending Modules
               </span>
             </div>
-          ))}
-        </div>
+            {futureModules.map((item) => (
+              <div
+                key={item.id}
+                className="w-full flex items-center justify-between px-3 py-2 text-xs font-medium rounded-lg text-slate-400 dark:text-slate-600 cursor-not-allowed select-none opacity-70"
+              >
+                <div className="flex items-center gap-2.5">
+                  <span>{item.icon}</span>
+                  <span>{item.label}</span>
+                </div>
+                <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800/50 text-slate-400 dark:text-slate-600 border border-dashed border-slate-200 dark:border-slate-800">
+                  {item.tag}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Footer Info */}

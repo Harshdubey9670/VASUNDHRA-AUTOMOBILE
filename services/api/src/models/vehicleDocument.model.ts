@@ -2,6 +2,23 @@ import mongoose, { Document, Model, Schema } from 'mongoose';
 import type { VehicleDocumentSummary, VehicleDocumentType } from '@autodesk/shared-types';
 
 export interface IVehicleDocument extends Document {
+  documentStatus?: 'UPLOADED' | 'UNDER_REVIEW' | 'APPROVED' | 'REJECTED' | 'EXPIRED';
+  reviewedBy?: mongoose.Types.ObjectId;
+  reviewedAt?: Date;
+  rejectionReason?: string;
+  expiresAt?: Date;
+  tags?: string[];
+  reviewHistory?: Array<{
+    status: string;
+    reviewedBy: mongoose.Types.ObjectId;
+    reviewedAt: Date;
+    remarks?: string;
+  }>;
+  isArchived: boolean;
+  archivedAt?: Date;
+  archivedBy?: mongoose.Types.ObjectId;
+  restoredAt?: Date;
+  restoredBy?: mongoose.Types.ObjectId;
   vehicleInventoryId: mongoose.Types.ObjectId;
   documentType: VehicleDocumentType;
   originalFileName: string;
@@ -71,7 +88,35 @@ const vehicleDocumentSchema = new Schema<IVehicleDocument>(
   },
 );
 
+vehicleDocumentSchema.add({
+  documentStatus: {
+    type: String,
+    enum: ['UPLOADED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'EXPIRED'],
+    default: 'UPLOADED',
+    index: true,
+  },
+  reviewedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+  reviewedAt: { type: Date },
+  rejectionReason: { type: String, trim: true },
+  expiresAt: { type: Date, index: true },
+  tags: { type: [String], default: [] },
+  reviewHistory: [
+    {
+      status: { type: String, required: true },
+      reviewedBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+      reviewedAt: { type: Date, required: true },
+      remarks: { type: String, trim: true },
+    },
+  ],
+  isArchived: { type: Boolean, default: false, index: true },
+  archivedAt: { type: Date },
+  archivedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+  restoredAt: { type: Date },
+  restoredBy: { type: Schema.Types.ObjectId, ref: 'User' },
+});
+
 vehicleDocumentSchema.index({ vehicleInventoryId: 1, createdAt: -1 });
+vehicleDocumentSchema.index({ isArchived: 1, documentStatus: 1, uploadedAt: -1 });
 
 vehicleDocumentSchema.methods.toSummary = function (downloadUrl?: string): VehicleDocumentSummary {
   const uploadedByUser =

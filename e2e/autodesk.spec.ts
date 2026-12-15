@@ -244,6 +244,57 @@ test.describe.serial('AutoDesk DMS Full Browser E2E Suite (Modules 01–05)', ()
     await expect(page.getByText('1 EMI Plans')).toBeVisible();
     await expect(page.getByText('1 Payments')).toBeVisible();
 
+    // F2. Module 06B: Encrypted Document Vault Upload, Review, Archive & Restore (ADMIN)
+    await page
+      .locator('aside')
+      .getByRole('button', { name: /Encrypted S3 Vault/i })
+      .click();
+    await expect(page.getByText('Encrypted Document Vault')).toBeVisible();
+
+    await page.getByRole('button', { name: /Upload Document/i }).click();
+    const uploadDialog = page.getByRole('dialog');
+    await uploadDialog.locator('input[type="file"]').setInputFiles({
+      name: 'sultanpur-trade-license.pdf',
+      mimeType: 'application/pdf',
+      buffer: Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF'),
+    });
+    await uploadDialog.getByPlaceholder('e.g. Trade Certificate 2026').fill('Trade Permit 2026');
+    await uploadDialog.getByRole('button', { name: /Encrypt & Upload/i }).click();
+    await expect(page.getByText('sultanpur-trade-license.pdf').first()).toBeVisible();
+
+    // Approve document as ADMIN
+    await page
+      .getByRole('button', { name: /Review DOC-/i })
+      .first()
+      .click();
+    const reviewDialog = page.getByRole('dialog');
+    await reviewDialog.getByRole('button', { name: /Save Decision/i }).click();
+    await expect(page.getByText(/marked as APPROVED/i)).toBeVisible();
+
+    // Archive and Restore cycle
+    await page
+      .getByRole('button', { name: /Archive DOC-/i })
+      .first()
+      .click();
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: /Confirm Archive/i })
+      .click();
+    await expect(page.getByText(/archived\./i)).toBeVisible();
+
+    await page.locator('#vault-archive-filter').selectOption('ARCHIVED');
+    await expect(page.getByText('sultanpur-trade-license.pdf').first()).toBeVisible();
+    await page
+      .getByRole('button', { name: /Restore DOC-/i })
+      .first()
+      .click();
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: /Confirm Restore/i })
+      .click();
+    await page.locator('#vault-archive-filter').selectOption('ACTIVE');
+    await expect(page.getByText('sultanpur-trade-license.pdf').first()).toBeVisible();
+
     // G. Create STAFF user, Logout, and verify STAFF RBAC restrictions
     await page.getByRole('button', { name: /User Management/i }).click();
     await page.getByRole('button', { name: /Add Staff Member/i }).click();
@@ -283,5 +334,16 @@ test.describe.serial('AutoDesk DMS Full Browser E2E Suite (Modules 01–05)', ()
     await expect(
       page.locator('aside').getByRole('button', { name: /Financing Plans/i }),
     ).toBeVisible();
+
+    // Verify STAFF RBAC inside Encrypted S3 Vault (can view/upload, cannot review/archive/delete)
+    await page
+      .locator('aside')
+      .getByRole('button', { name: /Encrypted S3 Vault/i })
+      .click();
+    await expect(page.getByText('sultanpur-trade-license.pdf').first()).toBeVisible();
+    await expect(page.getByRole('button', { name: /Upload Document/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Review DOC-/i })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Archive DOC-/i })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Delete DOC-/i })).toHaveCount(0);
   });
 });

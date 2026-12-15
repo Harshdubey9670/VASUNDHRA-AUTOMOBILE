@@ -230,10 +230,14 @@
 
 ## Automated Test Results
 
-### Summary: 19 Vitest Suites (169 Tests Passed) + 1 Playwright E2E Suite (3 End-to-End Chrome Workflows Passed) — 100% Pass Rate
+### Summary: 21 Vitest Suites (180 Tests Passed) + 1 Playwright E2E Suite (3 End-to-End Chrome Workflows Passed) — 100% Pass Rate
 
-#### Backend API Suite (`services/api`) — 119 Tests Passed:
+#### Backend API Suite (`services/api`) — 126 Tests Passed:
 
+- `src/tests/vault.test.ts` (7 tests passed — Module 06B):
+  - Valid PDF/PNG/JPEG vault uploads with server `DOC-YYYYMMDD-XXXXXX` codes, SHA-256 duplicate detection (`allowDuplicate` override), magic-byte/extension/size rejection, and atomic S3 cleanup on DB write failure.
+  - Unified live aggregation across `VaultDocument`, `CustomerDocument` (Customer KYC), and `VehicleDocument` preserving existing document IDs, checksums, and storage keys without duplication.
+  - Review workflow (`UNDER_REVIEW`, `APPROVED`, `REJECTED` mandatory remarks, `EXPIRED`) with append-only `reviewHistory`, soft archive & restore across sources, ADMIN-only permanent S3+DB deletion, cross-customer IDOR guards, presigned downloads, audit events, and Customer KYC regression checks.
 - `src/tests/storage.test.ts` (12 tests passed — Module 06A):
   - Binary magic-byte (`%PDF-`, JPEG `FF D8 FF`, PNG `89 50 4E 47`), extension/MIME mismatch, empty-file, and >5 MB upload rejection with exact server-side SHA-256 verification.
   - Real AWS SDK v3 `PutObjectCommand` (`AES256` and `aws:kms` + `SSEKMSKeyId`), `HeadBucketCommand` health check, `ResponseContentDisposition: attachment` presigned URLs, missing credentials 503 enforcement in dev/production, test-only isolated storage, and signed URL/key log redaction.
@@ -356,7 +360,12 @@
     - 404 standard error envelope.
     - API root service descriptor.
 
-#### Frontend Web Suite (`apps/web`) — 50 Tests Passed:
+#### Frontend Web Suite (`apps/web`) — 54 Tests Passed:
+
+- `src/tests/vault.test.tsx` (4 RTL + jsdom & validation tests passed):
+  - `vaultDocumentUploadBodySchema`, `vaultDocumentReviewSchema`, and `vaultDocumentQuerySchema` validation.
+  - Centralized RBAC permissions (`documents:read`, `documents:upload`, `documents:review`, `documents:archive`, `documents:delete`) for `ADMIN`, `MANAGER`, and `STAFF`.
+  - `DocumentVaultPage` live KPIs, document listing, ADMIN action visibility, STAFF UI restriction verification, and Upload modal behavior.
 
 0. `src/tests/authClient.test.tsx` (6 RTL + jsdom tests passed):
    - In-memory access token storage (never `localStorage`) and single-flight deduplication across concurrent `401` refreshes.
@@ -407,7 +416,7 @@
 
 1. Owner bootstrap, invalid/valid login, `localStorage` absence, page reload session persistence via HttpOnly cookies, and transparent token refresh on missing/expired `accessToken`.
 2. Customer registration, `Sidebar` active-state regression verification, and `CustomerDetailPage` live sales/financing/payment integration.
-3. End-to-end Supplier → Vehicle Model → Direct Stock Intake → Installment Sale Creation & Confirmation → Tax Invoice PDF Download (`%PDF` verified) → Financing Plan Searchable Selector → EMI Payment Collection → Payment Receipt PDF Download (`%PDF` verified) → Staff User Creation, Logout & RBAC Verification.
+3. End-to-end Supplier → Vehicle Model → Direct Stock Intake → Installment Sale Creation & Confirmation → Tax Invoice PDF Download (`%PDF` verified) → Financing Plan Searchable Selector → EMI Payment Collection → Payment Receipt PDF Download (`%PDF` verified) → Encrypted S3 Document Vault Upload, Approval, Archive & Restore → Staff User Creation, Logout & RBAC Verification (including STAFF Vault UI restrictions).
 
 ---
 
@@ -422,7 +431,7 @@
 ## Known External Dependencies & Limitations
 
 1. **Production SMTP/SES Email Provider**: Password reset emails in development and test mode are captured safely in an in-memory outbox (`EmailService.getMockOutbox()`). Real SMTP/AWS SES integration is pending for production.
-2. **S3 Credentials Required for Live Uploads (Phase 06A Implemented)**: `@aws-sdk/client-s3` and `@aws-sdk/s3-request-presigner` are wired for AWS S3, Cloudflare R2, and MinIO with `AES256`/`aws:kms` encryption and `HeadBucketCommand` checks; live non-test environments refuse fake uploads (`503 STORAGE_NOT_CONFIGURED`) until real S3-compatible credentials are configured. Centralized Document Vault UI and Audit Log viewers remain in Phases 06B–06D.
+2. **S3 Credentials Required for Live Uploads (Phase 06A & 06B Implemented)**: `@aws-sdk/client-s3` and `@aws-sdk/s3-request-presigner` are wired for AWS S3, Cloudflare R2, and MinIO with `AES256`/`aws:kms` encryption and `HeadBucketCommand` checks, powering the unified Centralized Document Vault (`/vault/documents` and `DocumentVaultPage`); live non-test environments refuse fake uploads (`503 STORAGE_NOT_CONFIGURED`) until real S3-compatible credentials are configured. Security & Financial Audit Log UI viewers remain in Phases 06C–06D.
 3. **Background Job Scheduling**: `SalesService.checkAndReleaseExpiredReservations()` and `InstallmentSchedulerService.checkAndMarkOverdueInstallments()` are implemented and exposed via manual API triggers; automatic interval/cron registration on API startup is still pending.
 
 ---
@@ -434,4 +443,4 @@
 - [x] **Module 03**: Rickshaw Inventory & Supplier Management (Completed & Verified).
 - [x] **Module 04**: Sales Management, Vehicle Assignment & GST Invoicing (Completed & Verified).
 - [x] **Module 05**: Financing, Down Payments, EMI/Installments & Payment Receipts (Completed & Verified).
-- [ ] **Module 06**: Encrypted Document Vault & Dealership Audit Logs (**Phase 06A S3 SDK & Upload Hardening Complete**; Phases 06B–06D pending).
+- [ ] **Module 06**: Encrypted Document Vault & Dealership Audit Logs (**Phases 06A S3 Hardening & 06B Centralized Document Vault Complete**; Phases 06C–06D Audit Log viewers pending).

@@ -201,7 +201,10 @@ export class CustomerService {
       throw new NotFoundError('Customer record not found');
     }
 
-    const documents = await CustomerDocument.find({ customerId: customer._id })
+    const documents = await CustomerDocument.find({
+      customerId: customer._id,
+      isArchived: { $ne: true },
+    })
       .populate('uploadedBy', 'name')
       .populate('reviewedBy', 'name')
       .sort({ createdAt: -1 });
@@ -491,7 +494,10 @@ export class CustomerService {
       throw new NotFoundError('Customer not found');
     }
 
-    const documents = await CustomerDocument.find({ customerId: customer._id })
+    const documents = await CustomerDocument.find({
+      customerId: customer._id,
+      isArchived: { $ne: true },
+    })
       .populate('uploadedBy', 'name')
       .populate('reviewedBy', 'name')
       .sort({ createdAt: -1 });

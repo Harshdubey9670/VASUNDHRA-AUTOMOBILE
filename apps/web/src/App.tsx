@@ -35,6 +35,7 @@ import { FinanceDashboardPage } from './pages/finance/FinanceDashboardPage';
 import { FinancingListPage } from './pages/finance/FinancingListPage';
 import { FinancingDetailPage } from './pages/finance/FinancingDetailPage';
 import { PaymentHistoryPage } from './pages/finance/PaymentHistoryPage';
+import { DocumentVaultPage } from './pages/vault/DocumentVaultPage';
 import { OverdueInstallmentsPage } from './pages/finance/OverdueInstallmentsPage';
 import { FinancialReportsPage } from './pages/finance/FinancialReportsPage';
 
@@ -297,6 +298,7 @@ const AppContent: React.FC = () => {
         ) : (
           <AccessDeniedPage onNavigate={handleNavigate} />
         ))}
+      {activeTab === 'documents' && <DocumentVaultPage />}
       {activeTab === 'finance-reports' &&
         (user?.role === 'ADMIN' || user?.role === 'MANAGER' ? (
           <FinancialReportsPage onBack={() => setActiveTab('finance-dashboard')} />

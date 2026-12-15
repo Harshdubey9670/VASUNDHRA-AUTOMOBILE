@@ -6,3 +6,4 @@ export * from './customer.js';
 export * from './sales.js';
 export * from './finance.js';
 export * from './audit.js';
+export * from './vault.js';
