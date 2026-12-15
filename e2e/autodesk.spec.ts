@@ -332,6 +332,40 @@ test.describe.serial('AutoDesk DMS Full Browser E2E Suite (Modules 01–05)', ()
       expect(csvText).toContain('Action');
     }
 
+    // F4. Module 06D: Financial Audit Trail, Diff Inspector & CSV Export (ADMIN)
+    await page
+      .locator('aside')
+      .getByRole('button', { name: /Financial Audit/i })
+      .click();
+    await expect(page.getByText('Financial Audit Trail')).toBeVisible();
+    await expect(page.getByText('Total Audit Events')).toBeVisible();
+    await expect(page.getByText('Payment Audit Events')).toBeVisible();
+
+    // Filter real records from the Financing & EMI Payment earlier in this E2E run
+    await page.getByLabel('Filter financial action').selectOption('PAYMENT_COLLECT');
+    await expect(page.locator('table').getByText('PAYMENT_COLLECT').first()).toBeVisible();
+
+    // Open Change History Inspector modal
+    await page
+      .getByRole('button', { name: /Inspect financial audit /i })
+      .first()
+      .click();
+    await expect(page.getByText('Before & After Value Comparison')).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    // Clear filter and export CSV
+    await page.getByLabel('Filter financial action').selectOption('');
+    const finCsvPromise = page.waitForEvent('download');
+    await page.getByRole('button', { name: /Export CSV/i }).click();
+    const finCsvDownload = await finCsvPromise;
+    expect(finCsvDownload.suggestedFilename()).toMatch(/^autodesk-financial-audit-.*\.csv$/);
+    const finCsvPath = await finCsvDownload.path();
+    expect(finCsvPath).toBeTruthy();
+    if (finCsvPath) {
+      const finCsvText = fs.readFileSync(finCsvPath, 'utf-8');
+      expect(finCsvText).toContain('Relevant Amount (INR)');
+    }
+
     // G. Create STAFF & MANAGER users, Logout, and verify RBAC restrictions
     await page.getByRole('button', { name: /User Management/i }).click();
     await page.getByRole('button', { name: /Add Staff Member/i }).click();
@@ -378,6 +412,9 @@ test.describe.serial('AutoDesk DMS Full Browser E2E Suite (Modules 01–05)', ()
     await expect(
       page.locator('aside').getByRole('button', { name: /Security Audit/i }),
     ).toHaveCount(0);
+    await expect(
+      page.locator('aside').getByRole('button', { name: /Financial Audit/i }),
+    ).toHaveCount(0);
 
     const isolatedApi = await playwrightRequest.newContext();
     try {
@@ -389,6 +426,10 @@ test.describe.serial('AutoDesk DMS Full Browser E2E Suite (Modules 01–05)', ()
         headers: { Authorization: `Bearer ${mgrToken}` },
       });
       expect(mgrAuditRes.status()).toBe(403);
+      const mgrFinAuditRes = await isolatedApi.get('http://localhost:5055/api/v1/audit/financial', {
+        headers: { Authorization: `Bearer ${mgrToken}` },
+      });
+      expect(mgrFinAuditRes.status()).toBe(403);
     } finally {
       await isolatedApi.dispose();
     }
@@ -431,6 +472,9 @@ test.describe.serial('AutoDesk DMS Full Browser E2E Suite (Modules 01–05)', ()
     await expect(
       page.locator('aside').getByRole('button', { name: /Security Audit/i }),
     ).toHaveCount(0);
+    await expect(
+      page.locator('aside').getByRole('button', { name: /Financial Audit/i }),
+    ).toHaveCount(0);
     const staffApi = await playwrightRequest.newContext();
     try {
       const staffLoginRes = await staffApi.post('http://localhost:5055/api/v1/auth/login', {
@@ -441,6 +485,10 @@ test.describe.serial('AutoDesk DMS Full Browser E2E Suite (Modules 01–05)', ()
         headers: { Authorization: `Bearer ${staffToken}` },
       });
       expect(staffAuditRes.status()).toBe(403);
+      const staffFinAuditRes = await staffApi.get('http://localhost:5055/api/v1/audit/financial', {
+        headers: { Authorization: `Bearer ${staffToken}` },
+      });
+      expect(staffFinAuditRes.status()).toBe(403);
     } finally {
       await staffApi.dispose();
     }

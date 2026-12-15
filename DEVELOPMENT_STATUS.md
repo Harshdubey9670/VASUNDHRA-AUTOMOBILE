@@ -230,10 +230,15 @@
 
 ## Automated Test Results
 
-### Summary: 23 Vitest Suites (189 Tests Passed) + 1 Playwright E2E Suite (3 End-to-End Chrome Workflows Passed) — 100% Pass Rate
+### Summary: 25 Vitest Suites (199 Tests Passed) + 1 Playwright E2E Suite (3 End-to-End Chrome Workflows Passed) — 100% Pass Rate
 
-#### Backend API Suite (`services/api`) — 131 Tests Passed:
+#### Backend API Suite (`services/api`) — 137 Tests Passed:
 
+- `src/tests/financialAudit.test.ts` (6 tests passed — Module 06D):
+  - Enforces ADMIN-only `finance:audit:read` authorization across `/audit/financial`, `/audit/financial/dashboard`, `/audit/financial/export`, and `/audit/financial/:id` (401 unauthenticated, 403 STAFF & MANAGER).
+  - Query/date validation (rejects invalid IDs, inverted ranges, >366-day ranges, export >2000 limit) and clean empty-dataset aggregation.
+  - All filters (`action`, `entityType`, `saleId`, `customerId`, `paymentId`, `installmentId`, `installmentPlanId`, `performedBy`, IST date range, regex-escaped search), sorting, pagination, and live MongoDB `$facet` dashboard metrics distinguishing audit event counts from audited monetary volumes.
+  - Graceful hydration of deleted/missing actor & entity references, before/after `fieldDiffs` comparison, recursive redaction of sensitive credentials/PII, formula-safe RFC 4180 CSV export logging `FINANCIAL_AUDIT_EXPORT` non-recursively to `AuditLog`, and append-only immutability preserving `Payment` records untouched.
 - `src/tests/audit.test.ts` (5 tests passed — Module 06C):
   - Enforces ADMIN-only `audit:read` authorization across `/audit/security`, `/audit/security/summary`, `/audit/security/export`, and `/audit/security/:id` (401 unauthenticated, 403 STAFF & MANAGER).
   - Server-side pagination, sorting, date ranges, filters (`action`, `performedByUserId`, `targetEntity`, `targetEntityId`, `status`, `search`), and graceful deleted/anonymous actor hydration.
@@ -365,8 +370,11 @@
     - 404 standard error envelope.
     - API root service descriptor.
 
-#### Frontend Web Suite (`apps/web`) — 58 Tests Passed:
+#### Frontend Web Suite (`apps/web`) — 62 Tests Passed:
 
+- `src/tests/financialAudit.test.tsx` (4 RTL + jsdom & validation tests passed):
+  - `financialAuditQuerySchema`, `financialAuditDashboardQuerySchema`, and `financialAuditExportQuerySchema` validation plus ADMIN-only `finance:audit:read` checks.
+  - `FinancialAuditPage` access denial for MANAGER/STAFF (zero API calls) and hidden `Sidebar` link, ADMIN KPI & INR volume rendering, Change History Inspector before/after table with entity navigation, CSV export trigger, empty, and error states.
 - `src/tests/audit.test.tsx` (4 RTL + jsdom & validation tests passed):
   - `securityAuditQuerySchema` and `securityAuditExportQuerySchema` validation plus ADMIN-only `audit:read` RBAC checks.
   - `SecurityAuditPage` access denial for MANAGER/STAFF (with zero API calls fired), live KPI dashboard rendering, expandable metadata inspector, details modal, CSV export trigger, pagination, empty, and error states.
@@ -424,7 +432,7 @@
 
 1. Owner bootstrap, invalid/valid login, `localStorage` absence, page reload session persistence via HttpOnly cookies, and transparent token refresh on missing/expired `accessToken`.
 2. Customer registration, `Sidebar` active-state regression verification, and `CustomerDetailPage` live sales/financing/payment integration.
-3. End-to-end Supplier → Vehicle Model → Direct Stock Intake → Installment Sale Creation & Confirmation → Tax Invoice PDF Download (`%PDF` verified) → Financing Plan Searchable Selector → EMI Payment Collection → Payment Receipt PDF Download (`%PDF` verified) → Encrypted S3 Document Vault Upload, Approval, Archive & Restore → Admin Security Audit Dashboard, Filters, Details Modal & CSV Export → Manager/Staff Creation, Logout & RBAC Verification (UI + direct API 403 checks).
+3. End-to-end Supplier → Vehicle Model → Direct Stock Intake → Installment Sale Creation & Confirmation → Tax Invoice PDF Download (`%PDF` verified) → Financing Plan Searchable Selector → EMI Payment Collection → Payment Receipt PDF Download (`%PDF` verified) → Encrypted S3 Document Vault Upload, Approval, Archive & Restore → Admin Security Audit Dashboard, Filters, Details Modal & CSV Export → Admin Financial Audit Trail, Diff Inspector & CSV Export → Manager/Staff Creation, Logout & RBAC Verification (UI + direct API 403 checks across Security & Financial Audit).
 
 ---
 
@@ -439,7 +447,7 @@
 ## Known External Dependencies & Limitations
 
 1. **Production SMTP/SES Email Provider**: Password reset emails in development and test mode are captured safely in an in-memory outbox (`EmailService.getMockOutbox()`). Real SMTP/AWS SES integration is pending for production.
-2. **S3 Credentials Required for Live Uploads (Phases 06A–06C Implemented)**: `@aws-sdk/client-s3` and `@aws-sdk/s3-request-presigner` are wired for AWS S3, Cloudflare R2, and MinIO with `AES256`/`aws:kms` encryption and `HeadBucketCommand` checks, powering the unified Centralized Document Vault (`/vault/documents` and `DocumentVaultPage`); live non-test environments refuse fake uploads (`503 STORAGE_NOT_CONFIGURED`) until real S3-compatible credentials are configured. Security Audit Logs (`/audit/security` & `SecurityAuditPage`) are complete; dedicated Financial Audit Log viewer UI remains in Phase 06D.
+2. **S3 Credentials Required for Live Uploads (Module 06 Complete)**: `@aws-sdk/client-s3` and `@aws-sdk/s3-request-presigner` are wired for AWS S3, Cloudflare R2, and MinIO with `AES256`/`aws:kms` encryption and `HeadBucketCommand` checks, powering the unified Centralized Document Vault (`/vault/documents` and `DocumentVaultPage`); live non-test environments refuse fake uploads (`503 STORAGE_NOT_CONFIGURED`) until real S3-compatible credentials are configured. Security Audit Logs (`/audit/security` & `SecurityAuditPage`) and Financial Audit Trail (`/audit/financial` & `FinancialAuditPage`) are complete.
 3. **Background Job Scheduling**: `SalesService.checkAndReleaseExpiredReservations()` and `InstallmentSchedulerService.checkAndMarkOverdueInstallments()` are implemented and exposed via manual API triggers; automatic interval/cron registration on API startup is still pending.
 
 ---
@@ -451,4 +459,4 @@
 - [x] **Module 03**: Rickshaw Inventory & Supplier Management (Completed & Verified).
 - [x] **Module 04**: Sales Management, Vehicle Assignment & GST Invoicing (Completed & Verified).
 - [x] **Module 05**: Financing, Down Payments, EMI/Installments & Payment Receipts (Completed & Verified).
-- [ ] **Module 06**: Encrypted Document Vault & Dealership Audit Logs (**Phases 06A S3 Hardening, 06B Centralized Document Vault & 06C Security Audit Dashboard Complete**; Phase 06D Financial Audit UI viewer pending).
+- [x] **Module 06**: Encrypted Document Vault & Dealership Audit Logs (**Completed & Verified**: Phase 06A S3 Hardening, Phase 06B Document Vault, Phase 06C Security Audit Dashboard, Phase 06D Financial Audit Trail).

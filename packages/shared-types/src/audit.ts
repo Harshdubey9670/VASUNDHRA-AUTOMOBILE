@@ -68,6 +68,7 @@ export type AuditAction =
   | 'VAULT_DOC_RESTORE'
   | 'VAULT_DOC_DELETE'
   | 'AUDIT_LOG_EXPORT'
+  | 'FINANCIAL_AUDIT_EXPORT'
   | 'DOCUMENT_ACCESS';
 
 export type AuditResultStatus = 'SUCCESS' | 'FAILURE';
@@ -123,4 +124,70 @@ export interface SecurityAuditSummary {
     deletions: number;
   };
   recentSensitiveActions: SecurityAuditLogView[];
+}
+
+export type FinancialAuditEntityType =
+  'PAYMENT' | 'INSTALLMENT_PLAN' | 'INSTALLMENT' | 'SALE' | 'ADJUSTMENT';
+
+export interface FinancialAuditActor {
+  id: string;
+  name: string;
+  email?: string;
+  role?: UserRole;
+  isDeleted?: boolean;
+}
+
+export interface FinancialAuditSaleRef {
+  id: string;
+  saleCode: string;
+  invoiceNumber?: string;
+}
+
+export interface FinancialAuditCustomerRef {
+  id: string;
+  customerCode: string;
+  fullName: string;
+}
+
+export interface FinancialAuditFieldDiff {
+  field: string;
+  previousValue: unknown;
+  newValue: unknown;
+  changed: boolean;
+}
+
+export interface FinancialAuditLogView {
+  id: string;
+  action: string;
+  entityType: FinancialAuditEntityType;
+  entityId: string;
+  sale?: FinancialAuditSaleRef;
+  customer?: FinancialAuditCustomerRef;
+  paymentId?: string;
+  installmentId?: string;
+  installmentPlanId?: string;
+  relevantAmount?: number;
+  previousValues?: Record<string, unknown>;
+  newValues?: Record<string, unknown>;
+  fieldDiffs: FinancialAuditFieldDiff[];
+  reason?: string;
+  performedBy: FinancialAuditActor;
+  timestamp: string;
+}
+
+export interface FinancialAuditDashboardSummary {
+  totalEvents: number;
+  paymentEvents: number;
+  paymentReversals: number;
+  installmentWaivers: number;
+  planRestructures: number;
+  planLifecycleEvents: number;
+  adjustments: number;
+  auditedCollectedAmount: number;
+  auditedReversedAmount: number;
+  auditedWaivedAmount: number;
+  eventsByAction: Array<{ action: string; count: number }>;
+  eventsByUser: Array<{ userId: string; name: string; count: number }>;
+  eventsByDay: Array<{ date: string; count: number }>;
+  recentChanges: FinancialAuditLogView[];
 }

@@ -37,6 +37,8 @@ import type {
   VaultSummaryStats,
   SecurityAuditLogView,
   SecurityAuditSummary,
+  FinancialAuditLogView,
+  FinancialAuditDashboardSummary,
 } from '@autodesk/shared-types';
 import type {
   LoginInput,
@@ -87,6 +89,8 @@ import type {
   VaultDocumentReviewInput,
   SecurityAuditQueryInput,
   SecurityAuditSummaryQueryInput,
+  FinancialAuditQueryInput,
+  FinancialAuditDashboardQueryInput,
 } from '@autodesk/validation';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1';
@@ -1436,6 +1440,73 @@ export async function exportSecurityAuditCsvApi(
   const blob = await authenticatedBlobFetch(`/audit/security/export${qs}`);
   const stamp = new Date().toISOString().slice(0, 10);
   triggerBrowserDownload(blob, `autodesk-security-audit-${stamp}.csv`);
+}
+
+// ── Module 06D: Financial Audit Trail APIs (ADMIN-only) ─────────────────────
+
+function buildFinancialAuditParams(query: Partial<FinancialAuditQueryInput>): string {
+  const params = new URLSearchParams();
+  if (query.action) params.append('action', query.action);
+  if (query.entityType) params.append('entityType', query.entityType);
+  if (query.saleId) params.append('saleId', query.saleId);
+  if (query.customerId) params.append('customerId', query.customerId);
+  if (query.paymentId) params.append('paymentId', query.paymentId);
+  if (query.installmentId) params.append('installmentId', query.installmentId);
+  if (query.installmentPlanId) params.append('installmentPlanId', query.installmentPlanId);
+  if (query.performedBy) params.append('performedBy', query.performedBy);
+  if (query.startDate) params.append('startDate', query.startDate);
+  if (query.endDate) params.append('endDate', query.endDate);
+  if (query.search) params.append('search', query.search);
+  if (query.sortBy) params.append('sortBy', query.sortBy);
+  if (query.sortOrder) params.append('sortOrder', query.sortOrder);
+  if (query.page) params.append('page', String(query.page));
+  if (query.limit) params.append('limit', String(query.limit));
+  return params.toString() ? `?${params.toString()}` : '';
+}
+
+export async function getFinancialAuditDashboardApi(
+  query: Partial<FinancialAuditDashboardQueryInput> = {},
+): Promise<FinancialAuditDashboardSummary> {
+  const params = new URLSearchParams();
+  if (query.startDate) params.append('startDate', query.startDate);
+  if (query.endDate) params.append('endDate', query.endDate);
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const res = await apiFetch<FinancialAuditDashboardSummary>(`/audit/financial/dashboard${qs}`);
+  return res.data;
+}
+
+export async function listFinancialAuditLogsApi(
+  query: Partial<FinancialAuditQueryInput> = {},
+): Promise<{
+  items: FinancialAuditLogView[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}> {
+  const qs = buildFinancialAuditParams(query);
+  const res = await apiFetch<{
+    items: FinancialAuditLogView[];
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+  }>(`/audit/financial${qs}`);
+  return res.data;
+}
+
+export async function getFinancialAuditLogByIdApi(id: string): Promise<FinancialAuditLogView> {
+  const res = await apiFetch<FinancialAuditLogView>(`/audit/financial/${id}`);
+  return res.data;
+}
+
+export async function exportFinancialAuditCsvApi(
+  query: Partial<FinancialAuditQueryInput> = {},
+): Promise<void> {
+  const qs = buildFinancialAuditParams({ ...query, page: undefined, limit: 1000 });
+  const blob = await authenticatedBlobFetch(`/audit/financial/export${qs}`);
+  const stamp = new Date().toISOString().slice(0, 10);
+  triggerBrowserDownload(blob, `autodesk-financial-audit-${stamp}.csv`);
 }
 
 export { API_BASE_URL };

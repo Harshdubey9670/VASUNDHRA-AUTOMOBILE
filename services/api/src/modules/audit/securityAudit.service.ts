@@ -69,11 +69,14 @@ const VEHICLE_DOC_ACTIONS: AuditAction[] = [
 
 const MAX_EXPORT_ROWS = 2000;
 
-function escapeRegex(value: string): string {
+export function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function buildTimestampRange(startDate?: string, endDate?: string): Record<string, Date> | null {
+export function buildTimestampRange(
+  startDate?: string,
+  endDate?: string,
+): Record<string, Date> | null {
   if (!startDate && !endDate) return null;
   const range: Record<string, Date> = {};
   if (startDate) {

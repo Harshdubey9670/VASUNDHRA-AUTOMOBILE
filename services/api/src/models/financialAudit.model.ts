@@ -55,6 +55,7 @@ const financialAuditSchema = new Schema<IFinancialAudit>(
       type: Schema.Types.ObjectId,
       ref: 'User',
       required: true,
+      index: true,
     },
     timestamp: {
       type: Date,
@@ -64,6 +65,21 @@ const financialAuditSchema = new Schema<IFinancialAudit>(
   },
   {
     timestamps: false,
+    versionKey: false,
+  },
+);
+
+financialAuditSchema.index({ timestamp: -1, action: 1 });
+financialAuditSchema.index({ entityType: 1, entityId: 1, timestamp: -1 });
+financialAuditSchema.index({ saleId: 1, timestamp: -1 });
+financialAuditSchema.index({ customerId: 1, timestamp: -1 });
+financialAuditSchema.index({ performedBy: 1, timestamp: -1 });
+
+// Enforce append-only immutability on financial audit logs
+financialAuditSchema.pre(
+  ['updateOne', 'updateMany', 'findOneAndUpdate', 'findOneAndDelete', 'replaceOne'],
+  function () {
+    throw new Error('Financial audit records are append-only and immutable.');
   },
 );
 

@@ -74,6 +74,16 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab }) => {
           },
         ]
       : []),
+    ...(isAuthenticated && user && hasPermission(user.role, 'finance:audit:read')
+      ? [
+          {
+            id: 'financial-audit',
+            label: 'Financial Audit',
+            icon: <FileSpreadsheet className="w-4 h-4" />,
+            badge: 'ADMIN',
+          },
+        ]
+      : []),
     ...(isAuthenticated
       ? [
           {
@@ -173,14 +183,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab }) => {
       : []),
   ];
 
-  const futureModules = [
-    {
-      id: 'financial-audit',
-      label: 'Financial Audit Logs',
-      icon: <Shield className="w-4 h-4" />,
-      tag: 'Phase 06D',
-    },
-  ];
+  const futureModules: Array<{
+    id: string;
+    label: string;
+    icon: React.ReactNode;
+    tag: string;
+  }> = [];
 
   return (
     <aside className="hidden lg:flex w-64 flex-col border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0">

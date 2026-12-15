@@ -274,6 +274,15 @@ autodesk/
 | `GET`  | `/audit/security/:id`     | ADMIN (`audit:read`) | Single security audit record with safe actor details & redacted payload |
 | `GET`  | `/audit/security/export`  | ADMIN (`audit:read`) | Formula-injection-safe CSV export with `AUDIT_LOG_EXPORT` audit trail   |
 
+### Financial Audit Trail (Module 06D — ADMIN-only)
+
+| Method | Endpoint                     | Auth / Access                | Description                                                                   |
+| ------ | ---------------------------- | ---------------------------- | ----------------------------------------------------------------------------- |
+| `GET`  | `/audit/financial/dashboard` | ADMIN (`finance:audit:read`) | Live MongoDB `$facet` audit KPIs, audited INR volumes & action/user/day stats |
+| `GET`  | `/audit/financial`           | ADMIN (`finance:audit:read`) | Server-filtered, paginated financial audit trail with before/after diffs      |
+| `GET`  | `/audit/financial/:id`       | ADMIN (`finance:audit:read`) | Single audit entry with hydrated sale/customer/plan references & field diffs  |
+| `GET`  | `/audit/financial/export`    | ADMIN (`finance:audit:read`) | Formula-safe, redacted CSV export (max 2000 rows) audited non-recursively     |
+
 ---
 
 ## First Owner Initialization
@@ -322,7 +331,7 @@ npm run build
 # 4. Initialize Dealership Owner
 npm run bootstrap:owner
 
-# 5. Run Automated Verification Tests (189 Vitest tests across 23 suites)
+# 5. Run Automated Verification Tests (199 Vitest tests across 25 suites)
 npm test
 
 # 6. Run Real Browser E2E Suite (Playwright Chrome)
@@ -342,4 +351,4 @@ npm run dev
 - [x] **Module 03: Auto & E-Rickshaw Inventory Management** (Complete & Verified)
 - [x] **Module 04: Sales Invoicing & Tax Calculation** (Complete & Verified)
 - [x] **Module 05: Financing, Down Payments & Installments (EMI)** (Complete & Verified)
-- [ ] **Module 06: Encrypted Document Vault & Audit Logs** (Phases 06A S3 Hardening, 06B Document Vault & 06C Security Audit Dashboard Complete; Phase 06D Financial Audit UI viewer pending)
+- [x] **Module 06: Encrypted Document Vault & Audit Logs** (Complete & Verified — Phases 06A–06D)

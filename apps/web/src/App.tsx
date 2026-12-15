@@ -38,6 +38,7 @@ import { hasPermission } from '@autodesk/shared-types';
 import { PaymentHistoryPage } from './pages/finance/PaymentHistoryPage';
 import { DocumentVaultPage } from './pages/vault/DocumentVaultPage';
 import { SecurityAuditPage } from './pages/audit/SecurityAuditPage';
+import { FinancialAuditPage } from './pages/audit/FinancialAuditPage';
 import { OverdueInstallmentsPage } from './pages/finance/OverdueInstallmentsPage';
 import { FinancialReportsPage } from './pages/finance/FinancialReportsPage';
 
@@ -304,6 +305,12 @@ const AppContent: React.FC = () => {
       {activeTab === 'security-audit' &&
         (user && hasPermission(user.role, 'audit:read') ? (
           <SecurityAuditPage onNavigate={handleNavigate} />
+        ) : (
+          <AccessDeniedPage onNavigate={handleNavigate} />
+        ))}
+      {activeTab === 'financial-audit' &&
+        (user && hasPermission(user.role, 'finance:audit:read') ? (
+          <FinancialAuditPage onNavigate={handleNavigate} />
         ) : (
           <AccessDeniedPage onNavigate={handleNavigate} />
         ))}

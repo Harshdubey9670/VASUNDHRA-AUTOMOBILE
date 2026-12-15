@@ -115,6 +115,15 @@ export const MobileNav: React.FC<MobileNavProps> = ({
                 },
               ]
             : []),
+          ...(user && hasPermission(user.role, 'finance:audit:read')
+            ? [
+                {
+                  id: 'financial-audit',
+                  label: 'Financial Audit',
+                  icon: <FileSpreadsheet className="w-5 h-5" />,
+                },
+              ]
+            : []),
         ]
       : []),
   ];
