@@ -16,12 +16,11 @@ export class HealthController {
     try {
       const data = await healthService.getReadiness();
       const statusCode = data.ready ? 200 : 503;
-      sendSuccess(
-        res,
-        data,
-        statusCode,
-        data.ready ? 'Service is ready' : 'Service is not ready - database disconnected',
-      );
+      const reason =
+        data.database.status !== 'connected'
+          ? 'Service is not ready - database disconnected'
+          : 'Service is not ready - required production dependency check failed';
+      sendSuccess(res, data, statusCode, data.ready ? 'Service is ready' : reason);
     } catch (error) {
       next(error);
     }

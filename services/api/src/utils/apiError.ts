@@ -64,3 +64,9 @@ export class DatabaseError extends AppError {
     super(message, 503, 'DATABASE_ERROR', details, true);
   }
 }
+
+export class ServiceUnavailableError extends AppError {
+  constructor(message = 'Service temporarily unavailable', code = 'SERVICE_UNAVAILABLE') {
+    super(message, 503, code, undefined, true);
+  }
+}

@@ -6,26 +6,55 @@ import type {
   PricingMode,
 } from '@autodesk/shared-types';
 import { BadRequestError } from '../../utils/apiError.js';
+import { config, isProduction } from '../../config/env.js';
 
 export function round2(val: number): number {
   return Math.round((val + Number.EPSILON) * 100) / 100;
 }
 
+const PLACEHOLDER_GSTIN = '09AAECV1234F1Z5';
+const PLACEHOLDER_LEGAL_NAME = 'Vasundhra Auto Enterprises';
+const PLACEHOLDER_ADDRESS = 'Civil Lines, Near Old Bus Stand, Sultanpur, Uttar Pradesh - 228001';
+
 export class TaxService {
+  public static isDealershipLegalConfigured(): boolean {
+    const legalName = config.DEALERSHIP_LEGAL_NAME?.trim();
+    const address = config.DEALERSHIP_ADDRESS?.trim();
+    const gstin = config.DEALERSHIP_GSTIN?.trim().toUpperCase();
+
+    if (!legalName || !address || !gstin) {
+      return false;
+    }
+
+    if (
+      legalName === PLACEHOLDER_LEGAL_NAME ||
+      address === PLACEHOLDER_ADDRESS ||
+      gstin === PLACEHOLDER_GSTIN
+    ) {
+      return false;
+    }
+
+    return true;
+  }
+
   public static getDefaultDealershipSnapshot() {
+    if (isProduction && !this.isDealershipLegalConfigured()) {
+      throw new BadRequestError(
+        'Dealership legal name, registered address, and verified GSTIN must be explicitly configured via environment variables before issuing production invoices.',
+      );
+    }
+
     return {
-      legalName: process.env.DEALERSHIP_LEGAL_NAME || 'Vasundhra Auto Enterprises',
-      tradeName: process.env.DEALERSHIP_TRADE_NAME || 'AutoDesk Sultanpur Dealership',
-      address:
-        process.env.DEALERSHIP_ADDRESS ||
-        'Civil Lines, Near Old Bus Stand, Sultanpur, Uttar Pradesh - 228001',
-      city: 'Sultanpur',
-      state: 'Uttar Pradesh',
-      stateCode: '09',
-      pincode: '228001',
-      phone: process.env.DEALERSHIP_PHONE || '05362-224455',
-      email: process.env.DEALERSHIP_EMAIL || 'sales@autodesk-sultanpur.in',
-      gstin: process.env.DEALERSHIP_GSTIN || '09AAECV1234F1Z5',
+      legalName: config.DEALERSHIP_LEGAL_NAME || PLACEHOLDER_LEGAL_NAME,
+      tradeName: config.DEALERSHIP_TRADE_NAME || 'AutoDesk Sultanpur Dealership',
+      address: config.DEALERSHIP_ADDRESS || PLACEHOLDER_ADDRESS,
+      city: config.DEALERSHIP_CITY || 'Sultanpur',
+      state: config.DEALERSHIP_STATE || 'Uttar Pradesh',
+      stateCode: config.DEALERSHIP_STATE_CODE || '09',
+      pincode: config.DEALERSHIP_PINCODE || '228001',
+      phone: config.DEALERSHIP_PHONE || '05362-224455',
+      email: config.DEALERSHIP_EMAIL || 'sales@autodesk-sultanpur.in',
+      gstin: (config.DEALERSHIP_GSTIN || PLACEHOLDER_GSTIN).toUpperCase(),
     };
   }
 

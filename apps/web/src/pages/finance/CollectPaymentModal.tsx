@@ -2,7 +2,12 @@ import React, { useState, useEffect } from 'react';
 import { Modal } from '../../components/ui/Modal';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
-import { recordPaymentApi } from '../../services/api';
+import {
+  recordPaymentApi,
+  listPaymentsApi,
+  getPaymentByIdApi,
+  isTimeoutError,
+} from '../../services/api';
 import type { PaymentMethod, PaymentPurpose, PaymentDetail } from '@autodesk/shared-types';
 
 interface CollectPaymentModalProps {
@@ -37,6 +42,8 @@ export const CollectPaymentModal: React.FC<CollectPaymentModalProps> = ({
 
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [timedOutAt, setTimedOutAt] = useState<number | null>(null);
+  const [verifyingTimeout, setVerifyingTimeout] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
@@ -46,6 +53,8 @@ export const CollectPaymentModal: React.FC<CollectPaymentModalProps> = ({
         `PAY-${saleId.slice(-6)}-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
       );
       setError(null);
+      setTimedOutAt(null);
+      setVerifyingTimeout(false);
       setTransactionReference('');
       setNotes('');
     }
@@ -73,6 +82,8 @@ export const CollectPaymentModal: React.FC<CollectPaymentModalProps> = ({
 
     setIsLoading(true);
     setError(null);
+    setTimedOutAt(null);
+    const attemptStartedAt = Date.now();
 
     try {
       const payment = await recordPaymentApi({
@@ -90,9 +101,57 @@ export const CollectPaymentModal: React.FC<CollectPaymentModalProps> = ({
       onSuccess(payment);
       onClose();
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Failed to record payment');
+      if (isTimeoutError(err)) {
+        setTimedOutAt(attemptStartedAt);
+        setError(
+          'Payment request timed out. The server may have already saved this transaction. Click "Verify Payment Status" before trying again so cash/EMI is not collected twice.',
+        );
+      } else {
+        setError(err instanceof Error ? err.message : 'Failed to record payment');
+      }
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handleVerifyTimedOutPayment = async () => {
+    setVerifyingTimeout(true);
+    setError(null);
+    try {
+      const { payments } = await listPaymentsApi({
+        saleId,
+        customerId,
+        limit: 10,
+        sortBy: 'createdAt',
+        sortOrder: 'desc',
+      });
+      const candidate = payments.find(
+        (p) =>
+          Math.abs(p.paymentAmount - Number(paymentAmount)) < 0.01 &&
+          p.paymentMethod === paymentMethod &&
+          timedOutAt !== null &&
+          new Date(p.createdAt).getTime() >= timedOutAt - 10_000,
+      );
+
+      if (candidate) {
+        const detail = await getPaymentByIdApi(candidate.id);
+        onSuccess(detail);
+        onClose();
+        return;
+      }
+
+      setTimedOutAt(null);
+      setError(
+        `No matching recent payment was found for this sale. Your safe idempotency reference (${idempotencyKey}) is preserved if you decide to submit again.`,
+      );
+    } catch (verifyErr) {
+      setError(
+        verifyErr instanceof Error
+          ? verifyErr.message
+          : 'Unable to verify payment history right now. Please check Payment History before retrying.',
+      );
+    } finally {
+      setVerifyingTimeout(false);
     }
   };
 
@@ -100,8 +159,21 @@ export const CollectPaymentModal: React.FC<CollectPaymentModalProps> = ({
     <Modal isOpen={isOpen} onClose={onClose} title="Collect Payment & Generate Receipt">
       <form onSubmit={handleSubmit} className="space-y-4">
         {error && (
-          <div className="p-3 text-sm text-red-600 bg-red-50 dark:bg-red-900/20 rounded-md">
-            {error}
+          <div className="p-3 text-sm text-red-600 bg-red-50 dark:bg-red-900/20 rounded-md space-y-2">
+            <p>{error}</p>
+            {timedOutAt !== null && (
+              <div className="pt-1">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  isLoading={verifyingTimeout}
+                  onClick={handleVerifyTimedOutPayment}
+                >
+                  Verify Payment Status
+                </Button>
+              </div>
+            )}
           </div>
         )}
 

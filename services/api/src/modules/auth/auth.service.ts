@@ -11,6 +11,7 @@ import {
   ForbiddenError,
   ConflictError,
   NotFoundError,
+  ServiceUnavailableError,
 } from '../../utils/apiError.js';
 import { config } from '../../config/env.js';
 import type {
@@ -398,7 +399,7 @@ export class AuthService {
       const tokenHash = TokenService.hashToken(rawToken);
       const expiresAt = new Date(Date.now() + 15 * 60 * 1000); // 15 minutes
 
-      await PasswordResetToken.create({
+      const resetDoc = await PasswordResetToken.create({
         userId: user._id,
         tokenHash,
         expiresAt,
@@ -409,6 +410,30 @@ export class AuthService {
         rawToken,
         user.name,
       );
+
+      if (!dispatchResult.sent) {
+        // Delete unused reset token so an undelivered token cannot linger
+        await PasswordResetToken.deleteOne({ _id: resetDoc._id });
+
+        await AuditService.record({
+          action: 'AUTH_PASSWORD_RESET_REQUEST',
+          status: 'FAILURE',
+          performedByUserId: user._id.toString(),
+          targetEntity: 'User',
+          targetEntityId: user._id.toString(),
+          ipAddress,
+          userAgent,
+          metadata: {
+            provider: dispatchResult.provider,
+            reason: 'Email delivery failed',
+          },
+        });
+
+        throw new ServiceUnavailableError(
+          'Unable to dispatch password reset instructions at this time. Please try again later.',
+          'EMAIL_DELIVERY_FAILED',
+        );
+      }
 
       await AuditService.record({
         action: 'AUTH_PASSWORD_RESET_REQUEST',
@@ -422,7 +447,7 @@ export class AuthService {
       return {
         message:
           'If an account exists with this email address, password reset instructions have been sent.',
-        previewToken: dispatchResult.previewToken,
+        ...(dispatchResult.previewToken ? { previewToken: dispatchResult.previewToken } : {}),
       };
     }
 

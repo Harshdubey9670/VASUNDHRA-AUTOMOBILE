@@ -331,7 +331,7 @@ npm run build
 # 4. Initialize Dealership Owner
 npm run bootstrap:owner
 
-# 5. Run Automated Verification Tests (206 Vitest tests across 26 suites)
+# 5. Run Automated Verification Tests (221 Vitest tests across 28 suites)
 npm test
 
 # 6. Run Real Browser E2E Suite (Playwright Chrome)
@@ -340,6 +340,48 @@ npm run test:e2e
 # 7. Start Development Servers (API: port 5000, Web: port 5173)
 npm run dev
 ```
+
+---
+
+## Production Operations & Infrastructure Architecture (Phase 07B)
+
+### 1. Automated Background Scheduler (`HIGH-05`)
+
+- **Jobs Managed (`SchedulerCoordinator`)**:
+  - `OVERDUE_INSTALLMENTS_SWEEP` (default `SCHEDULER_OVERDUE_INTERVAL_MS=3600000` = 1h): evaluates due dates strictly using `Asia/Kolkata` day bounds (`getIstDayBounds`) independent of host OS timezone (`TZ=UTC`), transitions eligible unpaid installments (`DUE`/`OVERDUE`) and `ACTIVE -> OVERDUE` plans idempotently while leaving `PAID`/`WAIVED` records intact.
+  - `EXPIRED_RESERVATIONS_SWEEP` (default `SCHEDULER_RESERVATION_INTERVAL_MS=900000` = 15m): atomically releases expired `RESERVED` draft sales back to `DRAFT` / `IN_STOCK` inside `withTransaction`, preventing interference with confirmed or newer reservations.
+- **Distributed Coordination & Recovery**:
+  - Backed by MongoDB collection `SchedulerLock` with atomic `findOneAndUpdate` lease acquisition (`SCHEDULER_LOCK_TTL_MS=300000`) so multiple API replicas never execute the same sweep concurrently, while stale locks from crashed nodes automatically recover after lease expiry.
+  - Every run records telemetry (`RUNNING` / `SUCCESS` / `FAILED`, duration, retry attempts, and masked `errorSummary`) in `SchedulerExecution`.
+  - Disable explicitly with `SCHEDULER_ENABLED=false`; `/health/ready` reports real scheduler state (`running`, `disabled`, `stopped`, or `error`).
+
+### 2. Production Email Delivery (`HIGH-06`)
+
+- **Providers (`EMAIL_PROVIDER`)**: `smtp` (Nodemailer), `ses` (AWS SESv2), or `test` (non-production only; rejected by `envSchema` in production).
+- **Required Production Settings**: `EMAIL_FROM`, plus `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` (for `smtp`) or `AWS_SES_REGION` (for `ses`), and `FRONTEND_URL` for reset links (`/?view=reset-password&token=...`).
+- **Reliability & Security**: Hard timeouts (`EMAIL_TIMEOUT_MS=10000`), bounded transient retries (`EMAIL_MAX_RETRIES=2`) skipping permanent `535`/`EAUTH` rejections, redacted delivery logs (`resetToken`, query `?token=...`, and passwords never logged), and safe cleanup in `/auth/forgot-password` (returning `503 EMAIL_DELIVERY_FAILED` and removing the unused reset token if delivery fails).
+
+### 3. MongoDB Startup Safety & Graceful Shutdown (`MEDIUM-01`)
+
+- In `production`, `startApplication()` verifies initial MongoDB connectivity **and** replica-set/mongos transaction capability (`verifyReplicaSetSupport()`) before calling `app.listen(...)`.
+- Health endpoints cleanly separate liveness (`GET /health/live`, `200` regardless of DB outage) from readiness (`GET /health/ready`, `503` if DB is disconnected or production transaction/scheduler/email checks fail) without exposing URIs or credentials.
+- `SIGTERM` / `SIGINT` executes ordered teardown: stop scheduler & await in-flight jobs -> close HTTP listener -> disconnect MongoDB.
+
+### 4. Frontend API Timeouts & Route Code Splitting (`MEDIUM-02`, `MEDIUM-04`)
+
+- `apiFetch()` enforces a `30s` default `AbortController` timeout (`DEFAULT_API_TIMEOUT_MS`); PDF/CSV blob downloads (`authenticatedBlobFetch`) enforce `60s` (`DEFAULT_DOWNLOAD_TIMEOUT_MS`). Timeouts raise `ApiError` with `code='REQUEST_TIMEOUT'`.
+- **Payment Timeout Safety**: Timed-out non-idempotent financial requests (`recordPaymentApi`, `reversePaymentApi`, `waiveInstallmentApi`, `reserveVehicleForSaleApi`, `confirmSaleApi`, `restructureFinancingPlanApi`) are **never** automatically retried. `CollectPaymentModal` surfaces a double-collection warning and a read-only **Verify Payment Status** check while retaining the same `idempotencyKey`.
+- Route-level `React.lazy()` + `Suspense` splitting reduced initial Vite JS bundle from **696.32 kB** (`141.09 kB` gzip) to **234.43 kB** (`67.40 kB` gzip).
+
+### 5. Dealership Legal & GST Configuration
+
+Before live GST invoice generation in production, set all legal entity environment variables cleanly in your secret manager (placeholder defaults are rejected in production by `TaxService.getDefaultDealershipSnapshot()`):
+
+- `DEALERSHIP_LEGAL_NAME` — Legal registered entity name
+- `DEALERSHIP_TRADE_NAME` — Showroom/trade name
+- `DEALERSHIP_ADDRESS`, `DEALERSHIP_CITY`, `DEALERSHIP_STATE`, `DEALERSHIP_STATE_CODE` (`09`), `DEALERSHIP_PINCODE`
+- `DEALERSHIP_GSTIN` — Validated 15-character Indian GSTIN
+- `DEALERSHIP_PHONE`, `DEALERSHIP_EMAIL`
 
 ---
 
@@ -352,5 +394,6 @@ npm run dev
 - [x] **Module 04: Sales Invoicing & Tax Calculation** (Complete & Verified)
 - [x] **Module 05: Financing, Down Payments & Installments (EMI)** (Complete & Verified)
 - [x] **Module 06: Encrypted Document Vault & Audit Logs** (Complete & Verified — Phases 06A–06D)
-- [x] **Phase 07A: Security & Financial Integrity Patch Sprint** (Complete & Verified — Production secrets, Session revocation, Payment isolation, Waiver/Restructure reconciliation, Transactional sales, Atomic IST counters, Proxy/Rate limits)
-- [ ] **Phase 07B: Production Ops & External Provider Cutover** (Live S3/R2 bucket, SMTP/SES email, Automated IST cron runner & Atlas backup drill)
+- [x] **Phase 07A: Security & Financial Integrity Patch Sprint** (Complete & Verified)
+- [x] **Phase 07B: Production Operations, Automation & Infrastructure Readiness** (Complete & Verified — Automated IST scheduler, SMTP/SES email adapter, DB startup/readiness/shutdown hardening, Frontend API timeouts & Route code splitting)
+- [ ] **Phase 07C: Live Infrastructure Verification, Backup Drills & Legal/GST Sign-off** (Live Atlas/S3/SMTP staging smoke tests, PITR & S3 backup restore drill, real dealership GSTIN sign-off)

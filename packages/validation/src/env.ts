@@ -59,6 +59,49 @@ export const envBaseSchema = z.object({
   RATE_LIMIT_MAX_REQUESTS: z.coerce.number().int().positive().default(1000),
   LOGIN_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(10),
 
+  // Automated Background Scheduler (HIGH-05)
+  SCHEDULER_ENABLED: z
+    .string()
+    .optional()
+    .default('true')
+    .transform((val) => val.toLowerCase() === 'true'),
+  SCHEDULER_TIMEZONE: z.string().trim().min(1).default('Asia/Kolkata'),
+  SCHEDULER_OVERDUE_INTERVAL_MS: z.coerce.number().int().min(1000).default(3600000),
+  SCHEDULER_RESERVATION_INTERVAL_MS: z.coerce.number().int().min(1000).default(900000),
+  SCHEDULER_LOCK_TTL_MS: z.coerce.number().int().min(5000).default(300000),
+  SCHEDULER_MAX_RETRIES: z.coerce.number().int().min(0).max(5).default(2),
+
+  // Production Email Provider (HIGH-06)
+  EMAIL_PROVIDER: z.enum(['smtp', 'ses', 'test']).default('test'),
+  EMAIL_FROM: z.string().trim().optional(),
+  SMTP_HOST: z.string().trim().optional(),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
+  SMTP_SECURE: z
+    .string()
+    .optional()
+    .default('false')
+    .transform((val) => val.toLowerCase() === 'true'),
+  SMTP_USER: z.string().trim().optional(),
+  SMTP_PASSWORD: z.string().optional(),
+  AWS_SES_REGION: z.string().trim().optional(),
+  AWS_SES_ACCESS_KEY_ID: z.string().trim().optional(),
+  AWS_SES_SECRET_ACCESS_KEY: z.string().optional(),
+  EMAIL_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60000).default(10000),
+  EMAIL_MAX_RETRIES: z.coerce.number().int().min(0).max(3).default(2),
+  FRONTEND_URL: z.string().trim().optional(),
+
+  // Dealership Legal & GST Configuration (must be set explicitly for live invoicing)
+  DEALERSHIP_LEGAL_NAME: z.string().trim().optional(),
+  DEALERSHIP_TRADE_NAME: z.string().trim().optional(),
+  DEALERSHIP_ADDRESS: z.string().trim().optional(),
+  DEALERSHIP_CITY: z.string().trim().default('Sultanpur'),
+  DEALERSHIP_STATE: z.string().trim().default('Uttar Pradesh'),
+  DEALERSHIP_STATE_CODE: z.string().trim().default('09'),
+  DEALERSHIP_PINCODE: z.string().trim().default('228001'),
+  DEALERSHIP_PHONE: z.string().trim().optional(),
+  DEALERSHIP_EMAIL: z.string().trim().optional(),
+  DEALERSHIP_GSTIN: z.string().trim().optional(),
+
   // Logging
   LOG_LEVEL: z.enum(['error', 'warn', 'info', 'http', 'debug']).default('info'),
 });
@@ -71,6 +114,8 @@ const KNOWN_INSECURE_SECRET_MARKERS = [
   'changeme',
 ];
 
+const GSTIN_FORMAT_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
+
 function isWeakSecret(val: string | undefined): boolean {
   if (!val) return true;
   const trimmed = val.trim();
@@ -79,7 +124,92 @@ function isWeakSecret(val: string | undefined): boolean {
   return KNOWN_INSECURE_SECRET_MARKERS.some((marker) => lower.includes(marker));
 }
 
+function isValidIanaTimezone(timeZone: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function hasValidEmailAddress(value: string | undefined): boolean {
+  if (!value) return false;
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  // Accepts either `user@domain.com` or `Display Name <user@domain.com>`
+  const angleMatch = trimmed.match(/<([^<>]+)>$/);
+  const candidate = angleMatch ? angleMatch[1]?.trim() : trimmed;
+  return Boolean(candidate && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(candidate));
+}
+
 export const envSchema = envBaseSchema.superRefine((data, ctx) => {
+  if (!isValidIanaTimezone(data.SCHEDULER_TIMEZONE)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['SCHEDULER_TIMEZONE'],
+      message: 'SCHEDULER_TIMEZONE must be a valid IANA timezone (e.g. Asia/Kolkata)',
+    });
+  }
+
+  if (data.DEALERSHIP_GSTIN && !GSTIN_FORMAT_REGEX.test(data.DEALERSHIP_GSTIN.toUpperCase())) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['DEALERSHIP_GSTIN'],
+      message: 'DEALERSHIP_GSTIN must be a valid 15-character Indian GSTIN when supplied',
+    });
+  }
+
+  if (data.EMAIL_PROVIDER === 'smtp') {
+    if (!data.SMTP_HOST) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['SMTP_HOST'],
+        message: 'SMTP_HOST is required when EMAIL_PROVIDER is smtp',
+      });
+    }
+    if (!hasValidEmailAddress(data.EMAIL_FROM)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['EMAIL_FROM'],
+        message: 'Valid EMAIL_FROM sender address is required when EMAIL_PROVIDER is smtp',
+      });
+    }
+    if (data.NODE_ENV === 'production') {
+      if (!data.SMTP_USER) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['SMTP_USER'],
+          message: 'SMTP_USER is required for SMTP in production',
+        });
+      }
+      if (!data.SMTP_PASSWORD) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['SMTP_PASSWORD'],
+          message: 'SMTP_PASSWORD is required for SMTP in production',
+        });
+      }
+    }
+  }
+
+  if (data.EMAIL_PROVIDER === 'ses') {
+    if (!data.AWS_SES_REGION) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['AWS_SES_REGION'],
+        message: 'AWS_SES_REGION is required when EMAIL_PROVIDER is ses',
+      });
+    }
+    if (!hasValidEmailAddress(data.EMAIL_FROM)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['EMAIL_FROM'],
+        message: 'Valid EMAIL_FROM sender address is required when EMAIL_PROVIDER is ses',
+      });
+    }
+  }
+
   if (data.NODE_ENV === 'production') {
     const requiredSecrets: Array<{ key: keyof typeof data; val?: string }> = [
       { key: 'JWT_SECRET', val: data.JWT_SECRET },
@@ -113,6 +243,14 @@ export const envSchema = envBaseSchema.superRefine((data, ctx) => {
         code: z.ZodIssueCode.custom,
         path: ['REFRESH_TOKEN_SECRET'],
         message: 'REFRESH_TOKEN_SECRET must be distinct from JWT_SECRET in production',
+      });
+    }
+
+    if (data.EMAIL_PROVIDER === 'test') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['EMAIL_PROVIDER'],
+        message: 'EMAIL_PROVIDER cannot be set to "test" in production. Use "smtp" or "ses".',
       });
     }
   }

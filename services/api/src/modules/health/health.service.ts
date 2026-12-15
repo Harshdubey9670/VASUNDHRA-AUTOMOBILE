@@ -1,6 +1,9 @@
 import { dbConnection } from '../../database/connection.js';
 import { storageService } from '../../storage/s3Storage.js';
+import { schedulerService } from '../../services/scheduler.service.js';
+import { EmailService } from '../../services/email.service.js';
 import { config } from '../../config/env.js';
+import { maskSensitiveString } from '../../utils/logger.js';
 import type { HealthCheckResponse } from '@autodesk/shared-types';
 
 export class HealthService {
@@ -16,34 +19,76 @@ export class HealthService {
 
   public async getReadiness(): Promise<{
     ready: boolean;
-    database: { status: string; responseTimeMs?: number; error?: string };
+    database: {
+      status: string;
+      responseTimeMs?: number;
+      transactionsSupported?: boolean;
+      error?: string;
+    };
     storage: { status: string; provider: string; error?: string };
+    scheduler: {
+      enabled: boolean;
+      initialized: boolean;
+      status: 'running' | 'disabled' | 'stopped' | 'error';
+      timezone: string;
+    };
+    email: {
+      provider: 'smtp' | 'ses' | 'test';
+      status: 'ready' | 'not_configured' | 'error';
+    };
   }> {
     const dbHealth = await dbConnection.getHealth();
-    const storageHealth = await storageService.checkHealth();
+    const storageRaw = await storageService.checkHealth();
+    const schedulerStatus = schedulerService.getStatus();
+    const emailConfig = EmailService.validateConfiguration();
 
-    const isDbReady = dbHealth.state === 'connected';
-    // Storage can be ready or not_configured in dev mode, but ready check shows exact state
-    const ready = isDbReady;
+    const isDbReady = dbHealth.state === 'connected' && !dbHealth.error;
+    const isTxReady = config.NODE_ENV !== 'production' || Boolean(dbHealth.transactionsSupported);
+    const isSchedulerReady =
+      config.NODE_ENV !== 'production' ||
+      !schedulerStatus.enabled ||
+      schedulerStatus.status === 'running';
+    const isEmailReady =
+      config.NODE_ENV !== 'production' || (emailConfig.valid && emailConfig.configured);
+
+    const ready = isDbReady && isTxReady && isSchedulerReady && isEmailReady;
 
     return {
       ready,
       database: {
         status: dbHealth.state,
         responseTimeMs: dbHealth.responseTimeMs,
-        error: dbHealth.error,
+        transactionsSupported: dbHealth.transactionsSupported,
+        ...(dbHealth.error ? { error: maskSensitiveString(dbHealth.error) } : {}),
       },
-      storage: storageHealth,
+      storage: {
+        status: storageRaw.status,
+        provider: storageRaw.provider,
+        ...(storageRaw.error ? { error: maskSensitiveString(storageRaw.error) } : {}),
+      },
+      scheduler: {
+        enabled: schedulerStatus.enabled,
+        initialized: schedulerStatus.initialized,
+        status: schedulerStatus.status,
+        timezone: schedulerStatus.timezone,
+      },
+      email: {
+        provider: emailConfig.provider,
+        status: !emailConfig.valid ? 'error' : emailConfig.configured ? 'ready' : 'not_configured',
+      },
     };
   }
 
   public async getFullHealth(): Promise<HealthCheckResponse> {
-    const dbHealth = await dbConnection.getHealth();
-    const storageHealth = await storageService.checkHealth();
+    const readiness = await this.getReadiness();
+    const dbStatus = readiness.database
+      .status as HealthCheckResponse['checks']['database']['status'];
 
-    const dbStatus = dbHealth.state;
-    const overallStatus: HealthCheckResponse['status'] =
-      dbStatus === 'connected' ? 'ok' : dbStatus === 'connecting' ? 'degraded' : 'error';
+    const overallStatus: HealthCheckResponse['status'] = readiness.ready
+      ? 'ok'
+      : dbStatus === 'connecting'
+        ? 'degraded'
+        : 'error';
 
     return {
       status: overallStatus,
@@ -55,10 +100,17 @@ export class HealthService {
       checks: {
         database: {
           status: dbStatus,
-          responseTimeMs: dbHealth.responseTimeMs,
-          error: dbHealth.error,
+          responseTimeMs: readiness.database.responseTimeMs,
+          transactionsSupported: readiness.database.transactionsSupported,
+          error: readiness.database.error,
         },
-        storage: storageHealth,
+        storage: {
+          status: readiness.storage.status as 'ready' | 'not_configured' | 'error',
+          provider: readiness.storage.provider,
+          error: readiness.storage.error,
+        },
+        scheduler: readiness.scheduler,
+        email: readiness.email,
       },
     };
   }

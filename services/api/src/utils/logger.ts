@@ -29,6 +29,9 @@ const SENSITIVE_KEY_PATTERNS = [
   /cvv/i,
   /creditcard/i,
   /cardnumber/i,
+  /reseturl/i,
+  /resetlink/i,
+  /mongodb_uri/i,
 ];
 
 // Regex for Aadhaar: 12 consecutive digits or 4-4-4 format
@@ -44,6 +47,13 @@ const BEARER_TOKEN_REGEX = /Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi;
 const S3_SIGNATURE_REGEX =
   /(X-Amz-(?:Signature|Credential|Security-Token)|AWSAccessKeyId|Signature)=[^&\s]+/gi;
 
+// Regex for reset tokens inside URL query parameters
+const RESET_TOKEN_QUERY_REGEX = /([?&](?:token|resetToken|code)=)[^&\s]+/gi;
+
+// Regex for inline key=value secret leaks in error/debug strings
+const INLINE_KEY_SECRET_REGEX =
+  /\b(token|password|passwd|secret|api_?key|access_?key|secret_?key)=([^\s&;,"']+)/gi;
+
 /**
  * Mask string values if they match sensitive patterns
  */
@@ -53,6 +63,8 @@ export function maskSensitiveString(input: string): string {
   return input
     .replace(BEARER_TOKEN_REGEX, 'Bearer [REDACTED_TOKEN]')
     .replace(S3_SIGNATURE_REGEX, '$1=[REDACTED]')
+    .replace(RESET_TOKEN_QUERY_REGEX, '$1[REDACTED_TOKEN]')
+    .replace(INLINE_KEY_SECRET_REGEX, '$1=[REDACTED]')
     .replace(AADHAAR_REGEX, (match) => {
       const clean = match.replace(/[\s-]/g, '');
       return `XXXX-XXXX-${clean.slice(-4)}`;

@@ -54,6 +54,12 @@ describe('Phase 07A: Critical Security & Financial Integrity Patch Regression Te
       COOKIE_SECRET: 'prod_cookie_signing_secret_with_high_entropy_32chars',
       OWNER_BOOTSTRAP_SECRET: 'prod_owner_bootstrap_secret_distinct_32chars_min',
       TRUST_PROXY: '1',
+      EMAIL_PROVIDER: 'smtp',
+      EMAIL_FROM: 'AutoDesk <no-reply@example.com>',
+      SMTP_HOST: 'smtp.example.com',
+      SMTP_PORT: '587',
+      SMTP_USER: 'mailer_user',
+      SMTP_PASSWORD: 'smtp_prod_password_value',
     };
 
     it('rejects missing, short, default, identical secrets and open TRUST_PROXY=true in production', () => {

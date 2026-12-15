@@ -618,41 +618,121 @@ export class SalesService {
 
   public static async checkAndReleaseExpiredReservations(): Promise<{ releasedCount: number }> {
     const now = new Date();
-    const expiredSales = await Sale.find({
+    const expiredCandidates = await Sale.find({
       saleStatus: 'RESERVED',
       reservedUntil: { $lte: now },
-    });
+    })
+      .select('_id')
+      .lean();
 
     let releasedCount = 0;
-    for (const sale of expiredSales) {
-      await VehicleInventory.findOneAndUpdate(
-        { _id: sale.vehicleInventoryId, currentStatus: 'RESERVED' },
-        { currentStatus: 'IN_STOCK' },
-      );
+    for (const candidate of expiredCandidates) {
+      const releasedSaleInfo = await withTransaction(async (session) => {
+        const sale = await Sale.findOne({
+          _id: candidate._id,
+          saleStatus: 'RESERVED',
+          reservedUntil: { $lte: now },
+        }).session(session || null);
 
-      await StockMovement.create({
-        vehicleInventoryId: sale.vehicleInventoryId,
-        previousStatus: 'RESERVED',
-        newStatus: 'IN_STOCK',
-        reason: `Automated release: Reservation window expired for sale ${sale.saleCode}`,
-        changedBy: sale.reservedBy || sale.createdBy,
-        timestamp: now,
+        if (!sale) {
+          return null;
+        }
+
+        const updatedNote =
+          (sale.notes ? `${sale.notes}\n` : '') + `Reservation expired at ${now.toISOString()}`;
+
+        // Atomically revert sale ONLY if status, expiry, and reservationReference still match
+        const claimedSale = await Sale.findOneAndUpdate(
+          {
+            _id: sale._id,
+            saleStatus: 'RESERVED',
+            reservedUntil: { $lte: now },
+            ...(sale.reservationReference
+              ? { reservationReference: sale.reservationReference }
+              : {}),
+          },
+          {
+            $set: {
+              saleStatus: 'DRAFT',
+              notes: updatedNote,
+            },
+            $unset: {
+              reservedAt: '',
+              reservedUntil: '',
+              reservationReference: '',
+            },
+          },
+          { new: true, session: session || undefined },
+        );
+
+        if (!claimedSale) {
+          return null;
+        }
+
+        // Only release vehicle back to IN_STOCK if no newer ACTIVE/CONFIRMED/RESERVED sale holds it
+        const competingSale = await Sale.exists({
+          _id: { $ne: claimedSale._id },
+          vehicleInventoryId: claimedSale.vehicleInventoryId,
+          saleStatus: { $in: ['RESERVED', 'CONFIRMED'] },
+        }).session(session || null);
+
+        if (competingSale) {
+          return {
+            saleId: claimedSale._id.toString(),
+            saleCode: claimedSale.saleCode,
+            actorId: (claimedSale.reservedBy || claimedSale.createdBy).toString(),
+            vehicleReleased: false,
+          };
+        }
+
+        const releasedVehicle = await VehicleInventory.findOneAndUpdate(
+          { _id: claimedSale.vehicleInventoryId, currentStatus: 'RESERVED' },
+          {
+            $set: {
+              currentStatus: 'IN_STOCK',
+              updatedBy: claimedSale.reservedBy || claimedSale.createdBy,
+            },
+          },
+          { new: true, session: session || undefined },
+        );
+
+        if (releasedVehicle) {
+          await StockMovement.create(
+            [
+              {
+                vehicleInventoryId: claimedSale.vehicleInventoryId,
+                previousStatus: 'RESERVED',
+                newStatus: 'IN_STOCK',
+                reason: `Automated release: Reservation window expired for sale ${claimedSale.saleCode}`,
+                changedBy: claimedSale.reservedBy || claimedSale.createdBy,
+                timestamp: now,
+              },
+            ],
+            { session: session || undefined },
+          );
+        }
+
+        return {
+          saleId: claimedSale._id.toString(),
+          saleCode: claimedSale.saleCode,
+          actorId: (claimedSale.reservedBy || claimedSale.createdBy).toString(),
+          vehicleReleased: Boolean(releasedVehicle),
+        };
       });
 
-      sale.saleStatus = 'DRAFT';
-      sale.notes =
-        (sale.notes ? sale.notes + '\n' : '') + `Reservation expired at ${now.toISOString()}`;
-      await sale.save();
-
-      await AuditService.record({
-        action: 'RESERVATION_EXPIRED_RELEASE',
-        performedByUserId: (sale.reservedBy || sale.createdBy).toString(),
-        targetEntity: 'Sale',
-        targetEntityId: sale._id.toString(),
-        metadata: { saleCode: sale.saleCode },
-      });
-
-      releasedCount++;
+      if (releasedSaleInfo) {
+        await AuditService.record({
+          action: 'RESERVATION_EXPIRED_RELEASE',
+          performedByUserId: releasedSaleInfo.actorId,
+          targetEntity: 'Sale',
+          targetEntityId: releasedSaleInfo.saleId,
+          metadata: {
+            saleCode: releasedSaleInfo.saleCode,
+            vehicleReleased: releasedSaleInfo.vehicleReleased,
+          },
+        });
+        releasedCount++;
+      }
     }
 
     return { releasedCount };

@@ -95,15 +95,95 @@ import type {
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1';
 
+export const DEFAULT_API_TIMEOUT_MS = 30_000;
+export const DEFAULT_DOWNLOAD_TIMEOUT_MS = 60_000;
+
+export interface ApiFetchOptions extends RequestInit {
+  timeoutMs?: number;
+  nonIdempotent?: boolean;
+}
+
+export interface ApiDownloadOptions {
+  timeoutMs?: number;
+  signal?: AbortSignal;
+}
+
 export class ApiError extends Error {
   public code: string;
   public details?: unknown[];
+  public statusCode?: number;
+  public isTimeout: boolean;
 
-  constructor(message: string, code = 'CLIENT_ERROR', details?: unknown[]) {
+  constructor(
+    message: string,
+    code = 'CLIENT_ERROR',
+    details?: unknown[],
+    statusCode?: number,
+    isTimeout = false,
+  ) {
     super(message);
     this.name = 'ApiError';
     this.code = code;
     this.details = details;
+    this.statusCode = statusCode;
+    this.isTimeout = isTimeout;
+  }
+}
+
+export function isTimeoutError(err: unknown): err is ApiError {
+  return err instanceof ApiError && (err.isTimeout || err.code === 'REQUEST_TIMEOUT');
+}
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+): Promise<Response> {
+  const controller = new AbortController();
+  const externalSignal = init.signal;
+  let timedOut = false;
+
+  if (externalSignal?.aborted) {
+    throw new ApiError('Request was cancelled.', 'REQUEST_ABORTED');
+  }
+
+  const onExternalAbort = () => {
+    controller.abort(externalSignal?.reason);
+  };
+
+  if (externalSignal) {
+    externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+
+  const timerId = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  try {
+    return await fetch(url, {
+      ...init,
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if (timedOut) {
+      throw new ApiError(
+        `Request timed out after ${Math.round(timeoutMs / 1000)}s. Please check your connection and verify transaction status before retrying.`,
+        'REQUEST_TIMEOUT',
+        undefined,
+        408,
+        true,
+      );
+    }
+    if (externalSignal?.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
+      throw new ApiError('Request was cancelled.', 'REQUEST_ABORTED');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timerId);
+    if (externalSignal) {
+      externalSignal.removeEventListener('abort', onExternalAbort);
+    }
   }
 }
 
@@ -205,13 +285,17 @@ export async function refreshSessionSingleFlight(): Promise<RefreshPayload | nul
 
   refreshInFlightPromise = (async () => {
     try {
-      const response = await fetch(resolveRequestUrl('/auth/refresh'), {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          Accept: 'application/json',
+      const response = await fetchWithTimeout(
+        resolveRequestUrl('/auth/refresh'),
+        {
+          method: 'POST',
+          credentials: 'include',
+          headers: {
+            Accept: 'application/json',
+          },
         },
-      });
+        DEFAULT_API_TIMEOUT_MS,
+      );
 
       if (!response.ok) {
         clearInMemoryAuthTokens();
@@ -239,24 +323,34 @@ export async function refreshSessionSingleFlight(): Promise<RefreshPayload | nul
 
 export async function apiFetch<T>(
   endpoint: string,
-  options: RequestInit = {},
+  options: ApiFetchOptions = {},
   _isRetry = false,
 ): Promise<{ data: T; meta?: Record<string, unknown> }> {
+  const {
+    timeoutMs = DEFAULT_API_TIMEOUT_MS,
+    nonIdempotent: _nonIdempotent,
+    ...fetchInit
+  } = options;
   const url = resolveRequestUrl(endpoint);
-  const headers = buildRequestHeaders(options, 'application/json');
+  const headers = buildRequestHeaders(fetchInit, 'application/json');
 
-  const response = await fetch(url, {
-    ...options,
-    headers,
-    credentials: 'include', // Transports HttpOnly auth cookies securely
-  });
+  // Timeouts throw immediately via fetchWithTimeout without any automatic retry
+  const response = await fetchWithTimeout(
+    url,
+    {
+      ...fetchInit,
+      headers,
+      credentials: 'include', // Transports HttpOnly auth cookies securely
+    },
+    timeoutMs,
+  );
 
   if (response.status === 401 && !_isRetry && shouldAttemptRefresh(endpoint)) {
     const wasActive = activeSessionEstablished;
     const refreshed = await refreshSessionSingleFlight();
     if (refreshed) {
       // Rebuild options without stale Authorization/X-CSRF-Token headers
-      const retryHeaders = new Headers(options.headers || {});
+      const retryHeaders = new Headers(fetchInit.headers || {});
       retryHeaders.delete('Authorization');
       retryHeaders.delete('X-CSRF-Token');
       return apiFetch<T>(endpoint, { ...options, headers: retryHeaders }, true);
@@ -271,7 +365,12 @@ export async function apiFetch<T>(
   try {
     json = (await response.json()) as ApiResponse<T>;
   } catch {
-    throw new ApiError(`Unexpected response from server (${response.status})`, 'INVALID_RESPONSE');
+    throw new ApiError(
+      `Unexpected response from server (${response.status})`,
+      'INVALID_RESPONSE',
+      undefined,
+      response.status,
+    );
   }
 
   if (!json.success) {
@@ -279,30 +378,41 @@ export async function apiFetch<T>(
       json.error.message || 'Request failed',
       json.error.code || 'UNKNOWN_ERROR',
       json.error.details,
+      response.status,
     );
   }
 
   return { data: json.data, meta: json.meta };
 }
 
-async function authenticatedBlobFetch(endpoint: string, _isRetry = false): Promise<Blob> {
+async function authenticatedBlobFetch(
+  endpoint: string,
+  options: ApiDownloadOptions = {},
+  _isRetry = false,
+): Promise<Blob> {
+  const { timeoutMs = DEFAULT_DOWNLOAD_TIMEOUT_MS, signal } = options;
   const url = resolveRequestUrl(endpoint);
   const headers = buildRequestHeaders(
     { method: 'GET' },
     'application/pdf, application/octet-stream',
   );
 
-  const response = await fetch(url, {
-    method: 'GET',
-    headers,
-    credentials: 'include',
-  });
+  const response = await fetchWithTimeout(
+    url,
+    {
+      method: 'GET',
+      headers,
+      credentials: 'include',
+      signal,
+    },
+    timeoutMs,
+  );
 
   if (response.status === 401 && !_isRetry && shouldAttemptRefresh(endpoint)) {
     const wasActive = activeSessionEstablished;
     const refreshed = await refreshSessionSingleFlight();
     if (refreshed) {
-      return authenticatedBlobFetch(endpoint, true);
+      return authenticatedBlobFetch(endpoint, options, true);
     }
     if (wasActive && sessionExpiredHandler) {
       sessionExpiredHandler();
@@ -319,7 +429,12 @@ async function authenticatedBlobFetch(endpoint: string, _isRetry = false): Promi
     } catch {
       // Non-JSON error body
     }
-    throw new ApiError(message, response.status === 401 ? 'UNAUTHORIZED' : 'DOWNLOAD_ERROR');
+    throw new ApiError(
+      message,
+      response.status === 401 ? 'UNAUTHORIZED' : 'DOWNLOAD_ERROR',
+      undefined,
+      response.status,
+    );
   }
 
   return response.blob();
@@ -1026,17 +1141,26 @@ export async function updateSaleApi(id: string, input: SaleUpdateInput): Promise
 export async function reserveVehicleForSaleApi(
   id: string,
   input: SaleReserveInput,
+  options?: ApiFetchOptions,
 ): Promise<SaleDetail> {
   const res = await apiFetch<SaleDetail>(`/sales/${id}/reserve`, {
+    ...options,
     method: 'POST',
+    nonIdempotent: true,
     body: JSON.stringify(input),
   });
   return res.data;
 }
 
-export async function confirmSaleApi(id: string, input: SaleConfirmInput): Promise<SaleDetail> {
+export async function confirmSaleApi(
+  id: string,
+  input: SaleConfirmInput,
+  options?: ApiFetchOptions,
+): Promise<SaleDetail> {
   const res = await apiFetch<SaleDetail>(`/sales/${id}/confirm`, {
+    ...options,
     method: 'POST',
+    nonIdempotent: true,
     body: JSON.stringify(input),
   });
   return res.data;
@@ -1053,8 +1177,12 @@ export async function cancelSaleApi(id: string, input: SaleCancelInput): Promise
 export async function downloadInvoicePdfApi(
   saleId: string,
   invoiceNumberOrCode: string,
+  options?: ApiDownloadOptions,
 ): Promise<void> {
-  const blob = await authenticatedBlobFetch(`/sales/${saleId}/invoice/download`);
+  const blob = await authenticatedBlobFetch(`/sales/${saleId}/invoice/download`, {
+    timeoutMs: DEFAULT_DOWNLOAD_TIMEOUT_MS,
+    ...options,
+  });
   triggerBrowserDownload(blob, `${invoiceNumberOrCode}.pdf`);
 }
 
@@ -1151,9 +1279,12 @@ export async function getPlanInstallmentsApi(id: string): Promise<InstallmentSum
 export async function restructureFinancingPlanApi(
   id: string,
   input: FinancingPlanRestructureInput,
+  options?: ApiFetchOptions,
 ): Promise<InstallmentPlanDetail> {
   const res = await apiFetch<InstallmentPlanDetail>(`/financing/${id}/restructure`, {
+    ...options,
     method: 'POST',
+    nonIdempotent: true,
     body: JSON.stringify(input),
   });
   return res.data;
@@ -1186,17 +1317,25 @@ export async function listInstallmentsApi(query: Partial<InstallmentQueryInput> 
 export async function waiveInstallmentApi(
   id: string,
   input: InstallmentWaiveInput,
+  options?: ApiFetchOptions,
 ): Promise<InstallmentSummary> {
   const res = await apiFetch<InstallmentSummary>(`/installments/${id}/waive`, {
+    ...options,
     method: 'PATCH',
+    nonIdempotent: true,
     body: JSON.stringify(input),
   });
   return res.data;
 }
 
-export async function recordPaymentApi(input: PaymentCreateInput): Promise<PaymentDetail> {
+export async function recordPaymentApi(
+  input: PaymentCreateInput,
+  options?: ApiFetchOptions,
+): Promise<PaymentDetail> {
   const res = await apiFetch<PaymentDetail>('/payments', {
+    ...options,
     method: 'POST',
+    nonIdempotent: true,
     body: JSON.stringify(input),
   });
   return res.data;
@@ -1238,9 +1377,12 @@ export async function getPaymentByIdApi(id: string): Promise<PaymentDetail> {
 export async function reversePaymentApi(
   id: string,
   input: PaymentReverseInput,
+  options?: ApiFetchOptions,
 ): Promise<PaymentDetail> {
   const res = await apiFetch<PaymentDetail>(`/payments/${id}/reverse`, {
+    ...options,
     method: 'POST',
+    nonIdempotent: true,
     body: JSON.stringify(input),
   });
   return res.data;
@@ -1249,8 +1391,12 @@ export async function reversePaymentApi(
 export async function downloadPaymentReceiptPdfApi(
   paymentId: string,
   receiptNumber: string,
+  options?: ApiDownloadOptions,
 ): Promise<void> {
-  const blob = await authenticatedBlobFetch(`/payments/${paymentId}/receipt/download`);
+  const blob = await authenticatedBlobFetch(`/payments/${paymentId}/receipt/download`, {
+    timeoutMs: DEFAULT_DOWNLOAD_TIMEOUT_MS,
+    ...options,
+  });
   triggerBrowserDownload(blob, `${receiptNumber}.pdf`);
 }
 
@@ -1435,9 +1581,13 @@ export async function getSecurityAuditLogByIdApi(id: string): Promise<SecurityAu
 
 export async function exportSecurityAuditCsvApi(
   query: Partial<SecurityAuditQueryInput> = {},
+  options?: ApiDownloadOptions,
 ): Promise<void> {
   const qs = buildSecurityAuditParams({ ...query, page: undefined, limit: 1000 });
-  const blob = await authenticatedBlobFetch(`/audit/security/export${qs}`);
+  const blob = await authenticatedBlobFetch(`/audit/security/export${qs}`, {
+    timeoutMs: DEFAULT_DOWNLOAD_TIMEOUT_MS,
+    ...options,
+  });
   const stamp = new Date().toISOString().slice(0, 10);
   triggerBrowserDownload(blob, `autodesk-security-audit-${stamp}.csv`);
 }
@@ -1502,9 +1652,13 @@ export async function getFinancialAuditLogByIdApi(id: string): Promise<Financial
 
 export async function exportFinancialAuditCsvApi(
   query: Partial<FinancialAuditQueryInput> = {},
+  options?: ApiDownloadOptions,
 ): Promise<void> {
   const qs = buildFinancialAuditParams({ ...query, page: undefined, limit: 1000 });
-  const blob = await authenticatedBlobFetch(`/audit/financial/export${qs}`);
+  const blob = await authenticatedBlobFetch(`/audit/financial/export${qs}`, {
+    timeoutMs: DEFAULT_DOWNLOAD_TIMEOUT_MS,
+    ...options,
+  });
   const stamp = new Date().toISOString().slice(0, 10);
   triggerBrowserDownload(blob, `autodesk-financial-audit-${stamp}.csv`);
 }

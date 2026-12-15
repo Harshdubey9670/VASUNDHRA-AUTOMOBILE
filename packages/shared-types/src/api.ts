@@ -42,12 +42,23 @@ export interface HealthCheckResponse {
     database: {
       status: 'connected' | 'connecting' | 'disconnected' | 'disconnecting' | 'uninitialized';
       responseTimeMs?: number;
+      transactionsSupported?: boolean;
       error?: string;
     };
     storage?: {
       status: 'ready' | 'not_configured' | 'error';
       provider: string;
       error?: string;
+    };
+    scheduler?: {
+      enabled: boolean;
+      initialized: boolean;
+      status: 'running' | 'disabled' | 'stopped' | 'error';
+      timezone: string;
+    };
+    email?: {
+      provider: 'smtp' | 'ses' | 'test';
+      status: 'ready' | 'not_configured' | 'error';
     };
   };
 }

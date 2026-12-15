@@ -7,6 +7,8 @@ export interface DatabaseStatus {
   host?: string;
   name?: string;
   responseTimeMs?: number;
+  transactionsSupported?: boolean;
+  replicaSet?: string;
   error?: string;
 }
 
@@ -111,12 +113,50 @@ class DatabaseConnectionManager {
         const start = Date.now();
         await mongoose.connection.db.admin().ping();
         status.responseTimeMs = Date.now() - start;
+
+        const topology = await this.verifyReplicaSetSupport();
+        status.transactionsSupported = topology.supported;
+        if (topology.replicaSet) {
+          status.replicaSet = topology.replicaSet;
+        }
       } catch (err) {
         status.error = err instanceof Error ? err.message : 'Ping failed';
       }
     }
 
     return status;
+  }
+
+  /**
+   * Verifies whether the active MongoDB deployment supports multi-document transactions
+   * (replica set member or sharded mongos).
+   */
+  public async verifyReplicaSetSupport(): Promise<{
+    supported: boolean;
+    replicaSet?: string;
+    topology: 'replica_set' | 'sharded' | 'standalone' | 'unknown';
+  }> {
+    if (mongoose.connection.readyState !== 1 || !mongoose.connection.db) {
+      return { supported: false, topology: 'unknown' };
+    }
+
+    const admin = mongoose.connection.db.admin();
+    let info: Record<string, unknown>;
+    try {
+      info = await admin.command({ hello: 1 });
+    } catch {
+      info = await admin.command({ isMaster: 1 });
+    }
+
+    const setName = typeof info.setName === 'string' && info.setName ? info.setName : undefined;
+    const isMongos = info.msg === 'isdbgrid';
+    const supported = Boolean(setName || isMongos);
+
+    return {
+      supported,
+      replicaSet: setName,
+      topology: isMongos ? 'sharded' : setName ? 'replica_set' : 'standalone',
+    };
   }
 }
 

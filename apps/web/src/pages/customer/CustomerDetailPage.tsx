@@ -82,7 +82,7 @@ export const CustomerDetailPage: React.FC<CustomerDetailPageProps> = ({
   const isManagerOrAdmin = user?.role === 'ADMIN' || user?.role === 'MANAGER';
   const isAdmin = user?.role === 'ADMIN';
 
-  const fetchCustomer = async () => {
+  const fetchCustomer = async (signal?: AbortSignal) => {
     try {
       setLoading(true);
       setError(null);
@@ -92,19 +92,25 @@ export const CustomerDetailPage: React.FC<CustomerDetailPageProps> = ({
         listFinancingPlansApi({ customerId, limit: 25 }).catch(() => ({ plans: [] })),
         listPaymentsApi({ customerId, limit: 25 }).catch(() => ({ payments: [] })),
       ]);
+      if (signal?.aborted) return;
       setCustomer(data);
       setSales(salesRes.sales);
       setFinancingPlans(plansRes.plans);
       setPayments(paymentsRes.payments);
     } catch (err: unknown) {
+      if (signal?.aborted) return;
       setError(err instanceof Error ? err.message : 'Failed to load customer details.');
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) {
+        setLoading(false);
+      }
     }
   };
 
   useEffect(() => {
-    fetchCustomer();
+    const controller = new AbortController();
+    void fetchCustomer(controller.signal);
+    return () => controller.abort();
   }, [customerId]);
 
   const handleDownloadDoc = async (docId: string, fileName: string) => {

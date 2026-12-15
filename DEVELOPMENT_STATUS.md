@@ -5,7 +5,7 @@
 - **Branch**: Sultanpur, Uttar Pradesh, India
 - **Dealership Profile**: Auto-Rickshaw & E-Rickshaw Dealership
 - **Authorized Users**: 2–3 Staff (Owner/Admin, Manager, Staff)
-- **Current Phase**: Module 05 Complete & Verified (Phase 0 Foundation + Module 01 Auth & RBAC + Module 02 Customer Registry & KYC Processing + Module 03 Rickshaw Inventory & Supplier Management + Module 04 Sales Management, Vehicle Assignment & GST Invoicing + Module 05 Financing, Down Payments, EMI/Installments & Payment Receipts)
+- **Current Phase**: Phase 07B Complete & Verified (Phase 0 + Modules 01–06 + Phase 07A Security/Financial Hardening + Phase 07B Production Operations, Scheduler, SMTP/SES Email, DB Startup Safety, Frontend Timeouts & Route Code Splitting)
 
 ---
 
@@ -230,9 +230,14 @@
 
 ## Automated Test Results
 
-### Summary: 26 Vitest Suites (206 Tests Passed) + 1 Playwright E2E Suite (3 End-to-End Chrome Workflows Passed) — 100% Pass Rate
+### Summary: 28 Vitest Suites (221 Tests Passed) + 1 Playwright E2E Suite (3 End-to-End Chrome Workflows Passed) — 100% Pass Rate
 
-#### Backend API Suite (`services/api`) — 144 Tests Passed:
+#### Backend API Suite (`services/api`) — 153 Tests Passed:
+
+- `src/tests/phase07bOperations.test.ts` (9 tests passed — Phase 07B):
+  - **HIGH-05**: Automates `OVERDUE_INSTALLMENTS_SWEEP` & `EXPIRED_RESERVATIONS_SWEEP` under `Asia/Kolkata` day boundaries (even when host `TZ=UTC`), keeps `PAID`/`WAIVED` untouched, guarantees repeated idempotency with zero duplicate audit logs, handles month-end progression (`Jan 31 -> Feb 28`), releases expired reservations atomically without touching `CONFIRMED` sales, prevents dual-instance execution via `SchedulerLock`, recovers expired locks, retries failed runs with redacted `SchedulerExecution` logs, and stops gracefully.
+  - **HIGH-06**: Validates `SMTP`/`SES`/`test` env configs (`test` rejected in production), enforces `EMAIL_TIMEOUT_MS`, executes bounded retries on transient errors while short-circuiting permanent `535 EAUTH` rejections, keeps reset tokens out of logs, returns identical generic `/auth/forgot-password` responses, and deletes undelivered reset tokens with `503` if dispatch fails.
+  - **MEDIUM-01 & Dealership Legal Guard**: Verifies production startup aborts before HTTP `listen` on DB connection or standalone non-replica-set failures, shuts down scheduler → HTTP → MongoDB cleanly, separates `/health/live` (`200`) from `/health/ready` (`503`) during DB outages without leaking URIs, and validates `TaxService.isDealershipLegalConfigured()`.
 
 - `src/tests/securityIntegrityPatch.test.ts` (7 tests passed — Phase 07A):
   - **CRITICAL-01**: Production `envSchema` enforces explicit non-default ≥ 32-char secrets (`JWT_SECRET`, `REFRESH_TOKEN_SECRET`, `COOKIE_SECRET`, `OWNER_BOOTSTRAP_SECRET`) and rejects open `TRUST_PROXY=true`.
@@ -378,7 +383,11 @@
     - 404 standard error envelope.
     - API root service descriptor.
 
-#### Frontend Web Suite (`apps/web`) — 62 Tests Passed:
+#### Frontend Web Suite (`apps/web`) — 68 Tests Passed:
+
+- `src/tests/phase07bFrontend.test.tsx` (6 RTL + jsdom tests passed — Phase 07B):
+  - **MEDIUM-02**: Verifies 30s default JSON and 60s PDF/CSV `AbortController` timeouts throwing `REQUEST_TIMEOUT`, listener cleanup on external `AbortSignal`, zero auto-retry on timed-out non-idempotent payment mutations, and `CollectPaymentModal` read-only `Verify Payment Status` reconciliation UI.
+  - **MEDIUM-04**: Verifies deep-linked `/?view=reset-password&token=...` route hydration, `React.lazy()` + `Suspense` route rendering, and preserved RBAC navigation restrictions.
 
 - `src/tests/financialAudit.test.tsx` (4 RTL + jsdom & validation tests passed):
   - `financialAuditQuerySchema`, `financialAuditDashboardQuerySchema`, and `financialAuditExportQuerySchema` validation plus ADMIN-only `finance:audit:read` checks.
@@ -452,11 +461,12 @@
 
 ---
 
-## Known External Dependencies & Limitations
+## Known External Dependencies & Limitations (Deferred to Phase 07C)
 
-1. **Production SMTP/SES Email Provider**: Password reset emails in development and test mode are captured safely in an in-memory outbox (`EmailService.getMockOutbox()`). Real SMTP/AWS SES integration is pending for production.
-2. **S3 Credentials Required for Live Uploads (Module 06 Complete)**: `@aws-sdk/client-s3` and `@aws-sdk/s3-request-presigner` are wired for AWS S3, Cloudflare R2, and MinIO with `AES256`/`aws:kms` encryption and `HeadBucketCommand` checks, powering the unified Centralized Document Vault (`/vault/documents` and `DocumentVaultPage`); live non-test environments refuse fake uploads (`503 STORAGE_NOT_CONFIGURED`) until real S3-compatible credentials are configured. Security Audit Logs (`/audit/security` & `SecurityAuditPage`) and Financial Audit Trail (`/audit/financial` & `FinancialAuditPage`) are complete.
-3. **Background Job Scheduling**: `SalesService.checkAndReleaseExpiredReservations()` and `InstallmentSchedulerService.checkAndMarkOverdueInstallments()` are implemented and exposed via manual API triggers; automatic interval/cron registration on API startup is still pending.
+1. **Live MongoDB Atlas & Replica-Set Cloud Check**: Code enforces replica-set transaction support in production (`verifyReplicaSetSupport()`), tested locally; live Atlas staging cluster connectivity remains for Phase 07C.
+2. **Real Private S3/R2/MinIO Bucket Verification**: S3-compatible SDK integration and SSE configuration are tested against mocks/in-memory harness; live `HeadBucket`, encrypted upload, and presigned download smoke checks require real bucket credentials in Phase 07C.
+3. **Production Email Provider Cutover**: `SmtpEmailAdapter` (Nodemailer) and `SesEmailAdapter` (`@aws-sdk/client-sesv2`) are implemented and unit-tested; live staging inbox delivery and sender domain SPF/DKIM verification belong to Phase 07C.
+4. **Backup, PITR & Dealership Legal/GST Verification**: Atlas PITR, S3 versioning, isolated backup restoration drill, verified real dealership GSTIN (`DEALERSHIP_LEGAL_NAME`, `DEALERSHIP_ADDRESS`, `DEALERSHIP_GSTIN`), and CA/GST practitioner review belong to Phase 07C.
 
 ---
 
@@ -469,4 +479,5 @@
 - [x] **Module 05**: Financing, Down Payments, EMI/Installments & Payment Receipts (Completed & Verified).
 - [x] **Module 06**: Encrypted Document Vault & Dealership Audit Logs (**Completed & Verified**: Phase 06A S3 Hardening, Phase 06B Document Vault, Phase 06C Security Audit Dashboard, Phase 06D Financial Audit Trail).
 - [x] **Phase 07A**: Critical Security & Financial Integrity Patch Sprint (**Completed & Verified**: CRITICAL-01..03, HIGH-01..04, HIGH-07 resolved & regression-tested).
-- [ ] **Phase 07B**: Production Automation & Infrastructure Readiness (Automated IST cron scheduler, SMTP/SES email adapter, S3/Atlas live backup drills).
+- [x] **Phase 07B**: Production Operations, Automation & Infrastructure Readiness (**Completed & Verified**: HIGH-05 Scheduler & Distributed Locks, HIGH-06 SMTP/SES Email Provider, MEDIUM-01 DB Startup/Readiness/Shutdown Safety, MEDIUM-02 Frontend API Timeouts & Payment Timeout Reconciliation, MEDIUM-04 Route Code Splitting).
+- [ ] **Phase 07C**: Live Infrastructure Verification, Backup Drills & Legal/GST Sign-off.
