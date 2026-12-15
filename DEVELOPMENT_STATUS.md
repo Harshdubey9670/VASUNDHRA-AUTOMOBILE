@@ -5,7 +5,7 @@
 - **Branch**: Sultanpur, Uttar Pradesh, India
 - **Dealership Profile**: Auto-Rickshaw & E-Rickshaw Dealership
 - **Authorized Users**: 2–3 Staff (Owner/Admin, Manager, Staff)
-- **Current Phase**: Phase 07C Stage 07C Infrastructure Scripts, Index Remediation, Local DR Drill & Go/No-Go Audit Complete — **Production Status: NO-GO** (Automated application gates passed; live cloud Atlas/S3/SES credentials, cloud PITR/S3 restore drills, and owner/CA GST sign-off remain `BLOCKED`)
+- **Current Phase**: Phase 09A Infrastructure Plan & Cost Assessment Complete; Phases 09B–09H Blocked on Owner Billing/Accounts & CA Sign-off — **Staging Status: NOT ACCEPTED (`BLOCKED`)** / **Production Status: NO-GO**
 
 ---
 
@@ -467,8 +467,10 @@ See full operational artifacts:
 
 - [Deployment Runbook](./docs/DEPLOYMENT_RUNBOOK.md)
 - [Backup & Recovery Runbook](./docs/BACKUP_AND_RECOVERY_RUNBOOK.md)
+- [Phase 09 Infrastructure Plan & Cost Assessment](./docs/PHASE_09_INFRASTRUCTURE_PLAN.md)
+- [Phase 09 Disaster Recovery Report](./docs/PHASE_09_DISASTER_RECOVERY_REPORT.md)
 - [Staging Verification Report](./docs/STAGING_VERIFICATION_REPORT.md)
-- [Staging Acceptance Report (Phase 08)](./docs/STAGING_ACCEPTANCE_REPORT.md)
+- [Staging Acceptance Report (Phase 08 / Phase 09)](./docs/STAGING_ACCEPTANCE_REPORT.md)
 - [Production Go / No-Go Checklist](./docs/PRODUCTION_GO_NO_GO_CHECKLIST.md)
 
 1. **MongoDB Atlas Replica-Set & Cloud PITR Backup (`BLOCKED`)**: Production requires replica-set/mongos transactions (`verifyReplicaSetSupport()`) and Atlas PITR continuous backups; local dev daemon is `standalone`. Local isolated `mongodump` + `mongorestore` drill (`npm run verify:restore-drill`) passed in `3,452 ms` with 100% collection/index/financial reconciliation; Atlas PITR drill awaits staging Atlas provisioning.
@@ -490,3 +492,4 @@ See full operational artifacts:
 - [x] **Phase 07B**: Production Operations, Automation & Infrastructure Readiness (**Completed & Verified**: HIGH-05 Scheduler & Distributed Locks, HIGH-06 SMTP/SES Email Provider, MEDIUM-01 DB Startup/Readiness/Shutdown Safety, MEDIUM-02 Frontend API Timeouts & Payment Timeout Reconciliation, MEDIUM-04 Route Code Splitting).
 - [ ] **Phase 07C**: Live Infrastructure Verification, Cloud Backup Drills & Legal/GST Sign-off (**Verification Harness & Runbooks Complete; Current Verdict: NO-GO** — live cloud Atlas/S3/SES credentials & CA approval blocked).
 - [ ] **Phase 08**: Controlled Staging Deployment & Operational Acceptance (**Staging Decision: NOT ACCEPTED / `BLOCKED`** — awaiting external Atlas replica-set, private S3/R2/MinIO bucket, SMTP/SES staging credentials, two staging API instances, and owner/CA GST approvals).
+- [ ] **Phase 09**: External Infrastructure Provisioning & Staging Unblock (**Phase 09A Plan & Cost Assessment Complete (`PHASE_09_INFRASTRUCTURE_PLAN.md`); Phases 09B–09H `BLOCKED`** awaiting owner provisioning authorization, cloud secrets, approved QA inbox, and CA/GST review).

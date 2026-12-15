@@ -385,12 +385,15 @@ Before live GST invoice generation in production, set all legal entity environme
 
 ---
 
-## Phase 07C Operational Runbooks & Staging Verification Scripts
+## Phase 07C–09 Operational Runbooks, Infrastructure Plan & Staging Verification
 
 - [Deployment Runbook](./docs/DEPLOYMENT_RUNBOOK.md) — Staging & production provisioning checklists (Atlas TLS/RBAC, private S3/R2/MinIO encryption/versioning, SMTP/SES SPF/DKIM/DMARC, secret hardening)
+- [Phase 09 Infrastructure Plan & Cost Assessment](./docs/PHASE_09_INFRASTRUCTURE_PLAN.md) — Verified Atlas M10+ / S3 vs R2 / SES vs SMTP / 2-instance hosting comparison (`~$95–$116/mo` / `~₹8,075–₹9,860/mo` indicative) & provisioning order (awaiting owner authorization)
 - [Backup & Disaster Recovery Runbook](./docs/BACKUP_AND_RECOVERY_RUNBOOK.md) — RPO/RTO targets, retention guidelines, isolated restore drills, and financial verification procedures
-- [Staging Verification Report](./docs/STAGING_VERIFICATION_REPORT.md) — Actual measured infrastructure probe & local restore drill metrics (`3,452 ms` dump+restore, 100% reconciliation)
-- [Production Go / No-Go Checklist](./docs/PRODUCTION_GO_NO_GO_CHECKLIST.md) — Formal release gates (**Current Verdict: NO-GO** pending Atlas/S3/SES credentials & CA/GST approval)
+- [Phase 09 Disaster Recovery Report](./docs/PHASE_09_DISASTER_RECOVERY_REPORT.md) — Clear separation between local standalone restore drill (`3,452 ms`, `PASS`) and blocked cloud Atlas PITR / S3 version recovery
+- [Staging Verification Report](./docs/STAGING_VERIFICATION_REPORT.md) — Actual measured infrastructure probe & local restore drill metrics
+- [Staging Acceptance Report](./docs/STAGING_ACCEPTANCE_REPORT.md) — Formal Phase 08 / Phase 09 acceptance status (**NOT ACCEPTED / `BLOCKED`** awaiting cloud provisioning & credentials)
+- [Production Go / No-Go Checklist](./docs/PRODUCTION_GO_NO_GO_CHECKLIST.md) — Formal release gates (**Current Verdict: `NO-GO`** pending Atlas/S3/SES verification & CA/GST approval)
 
 ```bash
 # Run automated live staging infrastructure checks (MongoDB topology/rollback/indexes, S3 upload/SSE/presign/cleanup, SMTP/SES, Scheduler locks)
@@ -413,4 +416,4 @@ npm run verify:restore-drill
 - [x] **Module 06: Encrypted Document Vault & Audit Logs** (Complete & Verified — Phases 06A–06D)
 - [x] **Phase 07A: Security & Financial Integrity Patch Sprint** (Complete & Verified)
 - [x] **Phase 07B: Production Operations, Automation & Infrastructure Readiness** (Complete & Verified — Automated IST scheduler, SMTP/SES email adapter, DB startup/readiness/shutdown hardening, Frontend API timeouts & Route code splitting)
-- [ ] **Phase 07C: Live Infrastructure Verification, Backup Drills & Legal/GST Sign-off** (Runbooks & Verification Harness Complete — **Current Go/No-Go Verdict: NO-GO** until Atlas replica set, private S3, SMTP/SES staging, cloud PITR/S3 drills, and owner/CA GST approvals are executed)
+- [ ] **Phase 07C–09**: Live Infrastructure Provisioning, Cloud Drills, Staging Acceptance & Legal/GST Sign-off (**Runbooks, Harness & Phase 09A Plan Complete; Phases 09B–09H `BLOCKED`** awaiting owner cloud authorization, staging secrets & CA/GST approval; Staging **`NOT ACCEPTED`**, Production **`NO-GO`**)
