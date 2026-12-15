@@ -22,6 +22,8 @@
     "dev:api": "npm run dev --workspace=@autodesk/api",
     "dev:web": "npm run dev --workspace=@autodesk/web",
     "bootstrap:owner": "npm run bootstrap:owner --workspace=@autodesk/api --",
+    "verify:staging": "npm run verify:staging --workspace=@autodesk/api --",
+    "verify:restore-drill": "npm run verify:restore-drill --workspace=@autodesk/api --",
     "clean": "rm -rf node_modules packages/*/node_modules services/*/node_modules apps/*/node_modules packages/*/dist services/*/dist apps/*/dist"
   },
   "devDependencies": {

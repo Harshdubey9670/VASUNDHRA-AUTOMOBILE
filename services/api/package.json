@@ -13,7 +13,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "bootstrap:owner": "tsx src/scripts/bootstrapOwner.ts"
+    "bootstrap:owner": "tsx src/scripts/bootstrapOwner.ts",
+    "verify:staging": "tsx src/scripts/verifyStagingInfrastructure.ts",
+    "verify:restore-drill": "tsx src/scripts/verifyBackupRestoreDrill.ts"
   },
   "dependencies": {
     "@autodesk/shared-types": "*",

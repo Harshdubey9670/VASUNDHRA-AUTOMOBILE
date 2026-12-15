@@ -1066,5 +1066,9 @@ describe('Phase 07B: Production Operations, Scheduler, Email & Lifecycle Tests',
       config.DEALERSHIP_LEGAL_NAME = originalLegal;
       config.DEALERSHIP_ADDRESS = originalAddr;
     });
+
+    it('synchronizes VehicleInventory partial unique indexes without sparse/partialFilterExpression conflict', async () => {
+      await expect(VehicleInventory.syncIndexes()).resolves.toBeDefined();
+    });
   });
 });

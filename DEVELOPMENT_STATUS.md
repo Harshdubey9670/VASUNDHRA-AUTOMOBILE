@@ -5,7 +5,7 @@
 - **Branch**: Sultanpur, Uttar Pradesh, India
 - **Dealership Profile**: Auto-Rickshaw & E-Rickshaw Dealership
 - **Authorized Users**: 2–3 Staff (Owner/Admin, Manager, Staff)
-- **Current Phase**: Phase 07B Complete & Verified (Phase 0 + Modules 01–06 + Phase 07A Security/Financial Hardening + Phase 07B Production Operations, Scheduler, SMTP/SES Email, DB Startup Safety, Frontend Timeouts & Route Code Splitting)
+- **Current Phase**: Phase 07C Stage 07C Infrastructure Scripts, Index Remediation, Local DR Drill & Go/No-Go Audit Complete — **Production Status: NO-GO** (Automated application gates passed; live cloud Atlas/S3/SES credentials, cloud PITR/S3 restore drills, and owner/CA GST sign-off remain `BLOCKED`)
 
 ---
 
@@ -461,12 +461,19 @@
 
 ---
 
-## Known External Dependencies & Limitations (Deferred to Phase 07C)
+## Known External Dependencies & Limitations (Stage 07C Status: NO-GO Until Unblocked)
 
-1. **Live MongoDB Atlas & Replica-Set Cloud Check**: Code enforces replica-set transaction support in production (`verifyReplicaSetSupport()`), tested locally; live Atlas staging cluster connectivity remains for Phase 07C.
-2. **Real Private S3/R2/MinIO Bucket Verification**: S3-compatible SDK integration and SSE configuration are tested against mocks/in-memory harness; live `HeadBucket`, encrypted upload, and presigned download smoke checks require real bucket credentials in Phase 07C.
-3. **Production Email Provider Cutover**: `SmtpEmailAdapter` (Nodemailer) and `SesEmailAdapter` (`@aws-sdk/client-sesv2`) are implemented and unit-tested; live staging inbox delivery and sender domain SPF/DKIM verification belong to Phase 07C.
-4. **Backup, PITR & Dealership Legal/GST Verification**: Atlas PITR, S3 versioning, isolated backup restoration drill, verified real dealership GSTIN (`DEALERSHIP_LEGAL_NAME`, `DEALERSHIP_ADDRESS`, `DEALERSHIP_GSTIN`), and CA/GST practitioner review belong to Phase 07C.
+See full operational artifacts:
+
+- [Deployment Runbook](./docs/DEPLOYMENT_RUNBOOK.md)
+- [Backup & Recovery Runbook](./docs/BACKUP_AND_RECOVERY_RUNBOOK.md)
+- [Staging Verification Report](./docs/STAGING_VERIFICATION_REPORT.md)
+- [Production Go / No-Go Checklist](./docs/PRODUCTION_GO_NO_GO_CHECKLIST.md)
+
+1. **MongoDB Atlas Replica-Set & Cloud PITR Backup (`BLOCKED`)**: Production requires replica-set/mongos transactions (`verifyReplicaSetSupport()`) and Atlas PITR continuous backups; local dev daemon is `standalone`. Local isolated `mongodump` + `mongorestore` drill (`npm run verify:restore-drill`) passed in `3,452 ms` with 100% collection/index/financial reconciliation; Atlas PITR drill awaits staging Atlas provisioning.
+2. **Real Private S3/R2/MinIO Bucket Verification (`BLOCKED`)**: `STORAGE_ACCESS_KEY_ID` / `STORAGE_SECRET_ACCESS_KEY` / staging bucket are not provisioned; live `HeadBucket`, SSE verification, presigned download, and S3 versioning recovery remain blocked until staging credentials exist (`npm run verify:staging -- --strict`).
+3. **Production Email Provider Cutover (`BLOCKED`)**: `SmtpEmailAdapter` (`nodemailer`) and `SesEmailAdapter` (`@aws-sdk/client-sesv2`) are ready; live SMTP/SES staging delivery and SPF/DKIM/DMARC verification remain blocked pending staging credentials (`npm run verify:staging -- --strict --test-recipient=...`).
+4. **Dealership Legal & CA/GST Review (`BLOCKED`)**: Verified real `DEALERSHIP_LEGAL_NAME`, `DEALERSHIP_ADDRESS`, `DEALERSHIP_GSTIN`, and formal CA/GST practitioner review of HSN classification, tax rates, and invoice cancellation/credit notes are required before live invoicing.
 
 ---
 
@@ -480,4 +487,4 @@
 - [x] **Module 06**: Encrypted Document Vault & Dealership Audit Logs (**Completed & Verified**: Phase 06A S3 Hardening, Phase 06B Document Vault, Phase 06C Security Audit Dashboard, Phase 06D Financial Audit Trail).
 - [x] **Phase 07A**: Critical Security & Financial Integrity Patch Sprint (**Completed & Verified**: CRITICAL-01..03, HIGH-01..04, HIGH-07 resolved & regression-tested).
 - [x] **Phase 07B**: Production Operations, Automation & Infrastructure Readiness (**Completed & Verified**: HIGH-05 Scheduler & Distributed Locks, HIGH-06 SMTP/SES Email Provider, MEDIUM-01 DB Startup/Readiness/Shutdown Safety, MEDIUM-02 Frontend API Timeouts & Payment Timeout Reconciliation, MEDIUM-04 Route Code Splitting).
-- [ ] **Phase 07C**: Live Infrastructure Verification, Backup Drills & Legal/GST Sign-off.
+- [ ] **Phase 07C**: Live Infrastructure Verification, Cloud Backup Drills & Legal/GST Sign-off (**Verification Harness & Runbooks Complete; Current Verdict: NO-GO** — live cloud Atlas/S3/SES credentials & CA approval blocked).

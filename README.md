@@ -385,6 +385,23 @@ Before live GST invoice generation in production, set all legal entity environme
 
 ---
 
+## Phase 07C Operational Runbooks & Staging Verification Scripts
+
+- [Deployment Runbook](./docs/DEPLOYMENT_RUNBOOK.md) — Staging & production provisioning checklists (Atlas TLS/RBAC, private S3/R2/MinIO encryption/versioning, SMTP/SES SPF/DKIM/DMARC, secret hardening)
+- [Backup & Disaster Recovery Runbook](./docs/BACKUP_AND_RECOVERY_RUNBOOK.md) — RPO/RTO targets, retention guidelines, isolated restore drills, and financial verification procedures
+- [Staging Verification Report](./docs/STAGING_VERIFICATION_REPORT.md) — Actual measured infrastructure probe & local restore drill metrics (`3,452 ms` dump+restore, 100% reconciliation)
+- [Production Go / No-Go Checklist](./docs/PRODUCTION_GO_NO_GO_CHECKLIST.md) — Formal release gates (**Current Verdict: NO-GO** pending Atlas/S3/SES credentials & CA/GST approval)
+
+```bash
+# Run automated live staging infrastructure checks (MongoDB topology/rollback/indexes, S3 upload/SSE/presign/cleanup, SMTP/SES, Scheduler locks)
+npm run verify:staging -- --strict
+
+# Run isolated backup dump + restore + financial consistency drill
+npm run verify:restore-drill
+```
+
+---
+
 ## Development Roadmap
 
 - [x] **Phase 0: Project Audit & Foundation Layer** (Complete & Verified)
@@ -396,4 +413,4 @@ Before live GST invoice generation in production, set all legal entity environme
 - [x] **Module 06: Encrypted Document Vault & Audit Logs** (Complete & Verified — Phases 06A–06D)
 - [x] **Phase 07A: Security & Financial Integrity Patch Sprint** (Complete & Verified)
 - [x] **Phase 07B: Production Operations, Automation & Infrastructure Readiness** (Complete & Verified — Automated IST scheduler, SMTP/SES email adapter, DB startup/readiness/shutdown hardening, Frontend API timeouts & Route code splitting)
-- [ ] **Phase 07C: Live Infrastructure Verification, Backup Drills & Legal/GST Sign-off** (Live Atlas/S3/SMTP staging smoke tests, PITR & S3 backup restore drill, real dealership GSTIN sign-off)
+- [ ] **Phase 07C: Live Infrastructure Verification, Backup Drills & Legal/GST Sign-off** (Runbooks & Verification Harness Complete — **Current Go/No-Go Verdict: NO-GO** until Atlas replica set, private S3, SMTP/SES staging, cloud PITR/S3 drills, and owner/CA GST approvals are executed)

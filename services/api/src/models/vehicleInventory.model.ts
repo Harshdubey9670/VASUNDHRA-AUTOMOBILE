@@ -154,11 +154,11 @@ const vehicleInventorySchema = new Schema<IVehicleInventory>(
 );
 
 // Robust partial unique indexes: optional identifiers will ONLY be checked for uniqueness when non-empty strings exist
+// Note: MongoDB forbids mixing `sparse: true` with `partialFilterExpression`.
 vehicleInventorySchema.index(
   { engineNumber: 1 },
   {
     unique: true,
-    sparse: true,
     partialFilterExpression: { engineNumber: { $type: 'string', $gt: '' } },
   },
 );
@@ -167,7 +167,6 @@ vehicleInventorySchema.index(
   { motorNumber: 1 },
   {
     unique: true,
-    sparse: true,
     partialFilterExpression: { motorNumber: { $type: 'string', $gt: '' } },
   },
 );
