@@ -1,7 +1,7 @@
 import type { Server } from 'node:http';
 import type { Express } from 'express';
 import { createApp } from './app.js';
-import { config } from './config/env.js';
+import { config, resolveActiveMongoUri } from './config/env.js';
 import { dbConnection } from './database/connection.js';
 import { storageService } from './storage/s3Storage.js';
 import { EmailService } from './services/email.service.js';
@@ -64,7 +64,7 @@ export async function startApplication(
   const deps: BootstrapDependencies = {
     nodeEnv: overrides.nodeEnv ?? config.NODE_ENV,
     port: overrides.port ?? config.PORT,
-    mongodbUri: overrides.mongodbUri ?? config.MONGODB_URI,
+    mongodbUri: overrides.mongodbUri ?? resolveActiveMongoUri(config),
     createAppFn: overrides.createAppFn ?? createApp,
     listenFn: overrides.listenFn ?? defaultListen,
     db: overrides.db ?? dbConnection,

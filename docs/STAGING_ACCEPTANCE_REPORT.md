@@ -1,8 +1,9 @@
 # AutoDesk DMS — Phase 08 Controlled Staging Acceptance Report
 
-**Evaluation Date:** 2026-12-15 (IST)  
-**Baseline Verified Commit:** `a4cdb74d8587cd0cfc511a9695b637c82e984cff` (`main`)  
+**Evaluation Date:** 2026-12-16 (IST)  
+**Baseline Verified Commit:** `9fe664b1732f6362aafe8067d3868e7241ba83c4` (`main`)  
 **Phase 09 Infrastructure Plan:** [PHASE_09_INFRASTRUCTURE_PLAN.md](./PHASE_09_INFRASTRUCTURE_PLAN.md) (`Phase 09A Complete`)  
+**Phase 09B Atlas Reports:** [Atlas Staging](./PHASE_09B_ATLAS_STAGING_REPORT.md) | [Transactions](./PHASE_09B_TRANSACTION_VERIFICATION.md) | [Backup Readiness](./PHASE_09B_BACKUP_READINESS.md)  
 **Phase 09 DR Verification Report:** [PHASE_09_DISASTER_RECOVERY_REPORT.md](./PHASE_09_DISASTER_RECOVERY_REPORT.md)  
 **Staging Acceptance Decision:** **NOT ACCEPTED (`BLOCKED`)**  
 **Production Release Decision:** **`NO-GO`**

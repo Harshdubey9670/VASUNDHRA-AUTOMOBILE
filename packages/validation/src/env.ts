@@ -2,12 +2,14 @@ import { z } from 'zod';
 
 export const envBaseSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  APP_ENV: z.enum(['development', 'test', 'staging', 'production']).optional(),
   PORT: z.coerce.number().int().positive().default(5000),
   API_PREFIX: z.string().default('/api/v1'),
   CORS_ORIGIN: z.string().default('http://localhost:5173'),
 
   // Database
   MONGODB_URI: z.string().min(1, 'MONGODB_URI is required'),
+  STAGING_MONGODB_URI: z.string().trim().optional(),
   MONGODB_DEBUG: z
     .string()
     .optional()
@@ -115,6 +117,40 @@ const KNOWN_INSECURE_SECRET_MARKERS = [
 ];
 
 const GSTIN_FORMAT_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
+
+/**
+ * Validates that a MongoDB connection URI does not disable TLS or certificate verification,
+ * and requires TLS (`mongodb+srv://` or `tls=true`/`ssl=true`) for strict environments.
+ */
+export function isTlsSecureMongoUri(uri: string): boolean {
+  const trimmed = uri.trim();
+  if (!trimmed) return false;
+  const lower = trimmed.toLowerCase();
+
+  // Never allow insecure TLS bypass flags
+  if (
+    /(?:^|[?&])(tls|ssl)=false(?:&|$)/i.test(lower) ||
+    /(?:^|[?&])tlsallowinvalidcertificates=true(?:&|$)/i.test(lower) ||
+    /(?:^|[?&])tlsallowinvalidhostnames=true(?:&|$)/i.test(lower) ||
+    /(?:^|[?&])tlsinsecure=true(?:&|$)/i.test(lower)
+  ) {
+    return false;
+  }
+
+  if (lower.startsWith('mongodb+srv://')) {
+    return true;
+  }
+
+  return /(?:^|[?&])(tls|ssl)=true(?:&|$)/i.test(lower);
+}
+
+export function looksLikeStagingUri(uri: string): boolean {
+  return /(?:^|[/.?_-])staging(?:$|[/?&._-])/i.test(uri.split('@').pop() || uri);
+}
+
+export function looksLikeProductionUri(uri: string): boolean {
+  return /(?:^|[/.?_-])prod(?:uction)?(?:$|[/?&._-])/i.test(uri.split('@').pop() || uri);
+}
 
 function isWeakSecret(val: string | undefined): boolean {
   if (!val) return true;
@@ -252,6 +288,50 @@ export const envSchema = envBaseSchema.superRefine((data, ctx) => {
         path: ['EMAIL_PROVIDER'],
         message: 'EMAIL_PROVIDER cannot be set to "test" in production. Use "smtp" or "ses".',
       });
+    }
+
+    const effectiveAppEnv = data.APP_ENV ?? 'production';
+
+    if (effectiveAppEnv === 'staging') {
+      const activeStagingUri = data.STAGING_MONGODB_URI || data.MONGODB_URI;
+      if (looksLikeProductionUri(activeStagingUri)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [data.STAGING_MONGODB_URI ? 'STAGING_MONGODB_URI' : 'MONGODB_URI'],
+          message: 'Staging environment must not connect to a production database URI.',
+        });
+      }
+      if (!isTlsSecureMongoUri(activeStagingUri)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [data.STAGING_MONGODB_URI ? 'STAGING_MONGODB_URI' : 'MONGODB_URI'],
+          message:
+            'Staging database URI with NODE_ENV=production must enforce TLS with valid certificate verification.',
+        });
+      }
+    } else {
+      if (data.STAGING_MONGODB_URI && data.STAGING_MONGODB_URI === data.MONGODB_URI) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['MONGODB_URI'],
+          message: 'Production MONGODB_URI must never match STAGING_MONGODB_URI.',
+        });
+      }
+      if (looksLikeStagingUri(data.MONGODB_URI)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['MONGODB_URI'],
+          message: 'Production MONGODB_URI must not reference a staging cluster or database.',
+        });
+      }
+      if (!isTlsSecureMongoUri(data.MONGODB_URI)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['MONGODB_URI'],
+          message:
+            'Production MONGODB_URI must use TLS (mongodb+srv:// or tls=true) without disabling certificate verification.',
+        });
+      }
     }
   }
 });

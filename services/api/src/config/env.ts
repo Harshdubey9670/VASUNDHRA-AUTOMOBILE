@@ -1,7 +1,12 @@
 import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { envSchema, type EnvConfig } from '@autodesk/validation';
+import {
+  envSchema,
+  looksLikeProductionUri,
+  looksLikeStagingUri,
+  type EnvConfig,
+} from '@autodesk/validation';
 
 // Support ES modules __dirname
 const __filename = fileURLToPath(import.meta.url);
@@ -37,6 +42,31 @@ if (!parseResult.success) {
 const configData = envSchema.parse(process.env);
 
 export const config: EnvConfig = configData;
+export const appEnv =
+  config.APP_ENV || (config.NODE_ENV === 'production' ? 'production' : config.NODE_ENV);
 export const isProduction = config.NODE_ENV === 'production';
+export const isStaging = appEnv === 'staging';
 export const isDevelopment = config.NODE_ENV === 'development';
 export const isTest = config.NODE_ENV === 'test';
+
+export function resolveActiveMongoUri(cfg: EnvConfig = config): string {
+  const resolvedEnv = cfg.APP_ENV || (cfg.NODE_ENV === 'production' ? 'production' : cfg.NODE_ENV);
+  if (resolvedEnv === 'staging') {
+    const uri = cfg.STAGING_MONGODB_URI || cfg.MONGODB_URI;
+    if (looksLikeProductionUri(uri)) {
+      throw new Error('Staging runtime refused to use a production MongoDB URI.');
+    }
+    return uri;
+  }
+
+  if (cfg.NODE_ENV === 'production' && resolvedEnv === 'production') {
+    if (
+      (cfg.STAGING_MONGODB_URI && cfg.MONGODB_URI === cfg.STAGING_MONGODB_URI) ||
+      looksLikeStagingUri(cfg.MONGODB_URI)
+    ) {
+      throw new Error('Production runtime refused to connect to staging MongoDB credentials.');
+    }
+  }
+
+  return cfg.MONGODB_URI;
+}

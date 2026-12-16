@@ -1,4 +1,6 @@
 import mongoose from 'mongoose';
+import { isTlsSecureMongoUri } from '@autodesk/validation';
+import { config } from '../config/env.js';
 import { logger } from '../utils/logger.js';
 
 export interface DatabaseStatus {
@@ -11,6 +13,18 @@ export interface DatabaseStatus {
   replicaSet?: string;
   error?: string;
 }
+
+export interface ConnectOptions {
+  enforceTls?: boolean;
+}
+
+const DEFAULT_POOL_AND_TIMEOUTS = {
+  serverSelectionTimeoutMS: 5000,
+  connectTimeoutMS: 10000,
+  socketTimeoutMS: 45000,
+  maxPoolSize: 10,
+  minPoolSize: 2,
+} as const;
 
 class DatabaseConnectionManager {
   private isConnecting = false;
@@ -40,7 +54,24 @@ class DatabaseConnectionManager {
     });
   }
 
-  public async connect(uri: string): Promise<void> {
+  public getConnectionPolicySummary() {
+    return {
+      ...DEFAULT_POOL_AND_TIMEOUTS,
+      tlsRequired: config.NODE_ENV === 'production' || config.APP_ENV === 'staging',
+      appEnv: config.APP_ENV || config.NODE_ENV,
+    };
+  }
+
+  public async connect(uri: string, options: ConnectOptions = {}): Promise<void> {
+    const enforceTls =
+      options.enforceTls ?? (config.NODE_ENV === 'production' || config.APP_ENV === 'staging');
+
+    if (enforceTls && !isTlsSecureMongoUri(uri)) {
+      throw new Error(
+        'Refusing MongoDB connection: TLS must remain enabled without certificate verification bypass in staging/production.',
+      );
+    }
+
     if (mongoose.connection.readyState === 1) {
       logger.debug('MongoDB already connected');
       return;
@@ -59,10 +90,8 @@ class DatabaseConnectionManager {
       });
 
       await mongoose.connect(uri, {
-        serverSelectionTimeoutMS: 5000,
-        socketTimeoutMS: 45000,
-        maxPoolSize: 10,
-        minPoolSize: 2,
+        ...DEFAULT_POOL_AND_TIMEOUTS,
+        ...(enforceTls ? { tls: true, tlsAllowInvalidCertificates: false } : {}),
       });
 
       this.isConnecting = false;

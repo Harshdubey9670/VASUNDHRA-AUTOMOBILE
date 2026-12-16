@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import mongoose from 'mongoose';
-import { config } from '../config/env.js';
+import { config, resolveActiveMongoUri } from '../config/env.js';
 import { dbConnection } from '../database/connection.js';
 import { storageService } from '../storage/s3Storage.js';
 import { EmailService, SmtpEmailAdapter } from '../services/email.service.js';
@@ -9,10 +9,23 @@ import { SchedulerLock } from '../models/schedulerLock.model.js';
 import { SchedulerExecution } from '../models/schedulerExecution.model.js';
 import { healthService } from '../modules/health/health.service.js';
 import { TaxService } from '../modules/sales/tax.service.js';
-import { Sale } from '../models/sale.model.js';
-import { VehicleInventory } from '../models/vehicleInventory.model.js';
-import { Installment } from '../models/installment.model.js';
+import { User } from '../models/user.model.js';
 import { Session } from '../models/session.model.js';
+import { Customer } from '../models/customer.model.js';
+import { CustomerDocument } from '../models/customerDocument.model.js';
+import { Supplier } from '../models/supplier.model.js';
+import { VehicleModel } from '../models/vehicleModel.model.js';
+import { PurchaseEntry } from '../models/purchaseEntry.model.js';
+import { VehicleInventory } from '../models/vehicleInventory.model.js';
+import { Sale } from '../models/sale.model.js';
+import { InstallmentPlan } from '../models/installmentPlan.model.js';
+import { Installment } from '../models/installment.model.js';
+import { Payment } from '../models/payment.model.js';
+import { PaymentAllocation } from '../models/paymentAllocation.model.js';
+import { FinancialAudit } from '../models/financialAudit.model.js';
+import { AuditLog } from '../models/auditLog.model.js';
+import { VaultDocument } from '../models/vaultDocument.model.js';
+import { StockMovement } from '../models/stockMovement.model.js';
 import { Counter } from '../models/counter.model.js';
 import { withTransaction } from '../utils/transaction.js';
 
@@ -39,12 +52,62 @@ function getArgValue(flag: string): string | undefined {
   return match ? match.slice(prefix.length).trim() : undefined;
 }
 
+export const CORE_COLLECTIONS_FOR_INDEX_AUDIT = [
+  { name: 'Users', model: User },
+  { name: 'Sessions', model: Session },
+  { name: 'Customers', model: Customer },
+  { name: 'CustomerDocuments', model: CustomerDocument },
+  { name: 'Suppliers', model: Supplier },
+  { name: 'VehicleModels', model: VehicleModel },
+  { name: 'PurchaseEntries', model: PurchaseEntry },
+  { name: 'VehicleInventories', model: VehicleInventory },
+  { name: 'Sales', model: Sale },
+  { name: 'InstallmentPlans', model: InstallmentPlan },
+  { name: 'Installments', model: Installment },
+  { name: 'Payments', model: Payment },
+  { name: 'PaymentAllocations', model: PaymentAllocation },
+  { name: 'FinancialAudits', model: FinancialAudit },
+  { name: 'SecurityAudits', model: AuditLog },
+  { name: 'VaultDocuments', model: VaultDocument },
+  { name: 'StockMovements', model: StockMovement },
+  { name: 'SchedulerLocks', model: SchedulerLock },
+  { name: 'Counters', model: Counter },
+] as const;
+
+export interface NonDestructiveIndexAuditResult {
+  indexCounts: Record<string, number>;
+  conflicts: Array<{ collection: string; error: string }>;
+}
+
+export async function verifyCoreIndexesNonDestructively(): Promise<NonDestructiveIndexAuditResult> {
+  const indexCounts: Record<string, number> = {};
+  const conflicts: Array<{ collection: string; error: string }> = [];
+
+  for (const entry of CORE_COLLECTIONS_FOR_INDEX_AUDIT) {
+    try {
+      // createIndexes builds missing schema indexes WITHOUT dropping existing custom indexes
+      await entry.model.createIndexes();
+    } catch (err) {
+      conflicts.push({
+        collection: entry.name,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+
+    const actualIndexes = await entry.model.collection.indexes().catch(() => []);
+    indexCounts[entry.name] = actualIndexes.length;
+  }
+
+  return { indexCounts, conflicts };
+}
+
 export async function runStagingVerification(): Promise<VerificationCheckResult[]> {
   const results: VerificationCheckResult[] = [];
   const runId = `stg-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
   const testRecipient = getArgValue('test-recipient');
+  const targetMongoUri = resolveActiveMongoUri(config);
 
-  assertNotProductionTarget(config.MONGODB_URI);
+  assertNotProductionTarget(targetMongoUri);
 
   // 1. Legal / GST Configuration Check
   const legalConfigured = TaxService.isDealershipLegalConfigured();
@@ -60,7 +123,7 @@ export async function runStagingVerification(): Promise<VerificationCheckResult[
   // 2. MongoDB Live Check
   let dbConnected = false;
   try {
-    await dbConnection.connect(config.MONGODB_URI);
+    await dbConnection.connect(targetMongoUri);
     dbConnected = true;
 
     const readiness = await healthService.getReadiness();
@@ -82,8 +145,21 @@ export async function runStagingVerification(): Promise<VerificationCheckResult[
     });
 
     if (topology.supported) {
+      // Multi-document commit + deliberate rollback verification on replica set / Atlas
       const rollbackMarker = `ROLLBACK-CHECK-${runId}`;
+      const commitMarker = `COMMIT-CHECK-${runId}`;
       let rolledBackCleanly = false;
+      let committedCleanly = false;
+
+      try {
+        await withTransaction(async (session) => {
+          await Counter.create([{ _id: commitMarker, seq: 1 }], { session });
+        });
+        committedCleanly = Boolean(await Counter.findById(commitMarker));
+      } finally {
+        await Counter.deleteOne({ _id: commitMarker }).catch(() => {});
+      }
+
       try {
         await withTransaction(async (session) => {
           await Counter.create([{ _id: rollbackMarker, seq: 1 }], { session });
@@ -99,35 +175,33 @@ export async function runStagingVerification(): Promise<VerificationCheckResult[
 
       results.push({
         area: 'MONGODB',
-        name: 'Deliberate Multi-Document Transaction Rollback',
-        status: rolledBackCleanly ? 'PASS' : 'FAIL',
-        details: rolledBackCleanly
-          ? 'Aborted transaction left zero partial writes in database.'
-          : 'Partial write persisted after aborted transaction!',
+        name: 'Replica-Set Multi-Document Transaction Commit & Deliberate Rollback',
+        status: committedCleanly && rolledBackCleanly ? 'PASS' : 'FAIL',
+        details: `committedCleanly=${committedCleanly}, abortedTransactionZeroPartialWrites=${rolledBackCleanly}`,
       });
     } else {
       results.push({
         area: 'MONGODB',
-        name: 'Deliberate Multi-Document Transaction Rollback',
+        name: 'Replica-Set Multi-Document Transaction Commit & Deliberate Rollback',
         status: 'BLOCKED',
         details: 'Blocked: connected MongoDB topology does not support transactions.',
       });
     }
 
-    // Verify essential indexes exist across core models
-    await Promise.all([
-      Sale.syncIndexes(),
-      VehicleInventory.syncIndexes(),
-      Installment.syncIndexes(),
-      Session.syncIndexes(),
-      SchedulerLock.syncIndexes(),
-    ]);
+    // Non-destructive index verification across all core collections
+    const { indexCounts, conflicts } = await verifyCoreIndexesNonDestructively();
+    const hasConflicts = conflicts.length > 0;
     results.push({
       area: 'MONGODB',
-      name: 'Core Unique & Compound Index Verification',
-      status: 'PASS',
-      details:
-        'Verified indexes across Sale, VehicleInventory, Installment, Session, and SchedulerLock.',
+      name: 'Non-Destructive Core Index Verification (19 Collections / Models)',
+      status: !hasConflicts && Object.values(indexCounts).every((n) => n >= 1) ? 'PASS' : 'FAIL',
+      details: hasConflicts
+        ? `Index option conflicts detected: ${conflicts.map((c) => `${c.collection}: ${c.error}`).join('; ')}`
+        : `Verified non-destructively across ${Object.keys(indexCounts).length} models: ${Object.entries(
+            indexCounts,
+          )
+            .map(([k, v]) => `${k}=${v}`)
+            .join(', ')}`,
     });
   } catch (dbErr) {
     results.push({
