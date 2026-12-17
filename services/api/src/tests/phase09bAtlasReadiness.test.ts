@@ -1,6 +1,9 @@
+import dns from 'node:dns/promises';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import tls from 'node:tls';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   envSchema,
@@ -9,10 +12,12 @@ import {
   looksLikeStagingUri,
 } from '@autodesk/validation';
 import { isStaging, loadApiEnvironment, resolveActiveMongoUri } from '../config/env.js';
-import { dbConnection } from '../database/connection.js';
+import { dbConnection, resolveMongoConnectOptions } from '../database/connection.js';
 import {
   auditCoreIndexesReadOnly,
   CORE_COLLECTIONS_FOR_INDEX_AUDIT,
+  probeMongoNodesTls,
+  probeMongoNodeTls,
   verifyCoreIndexesNonDestructively,
   type AuditableCollectionEntry,
 } from '../scripts/verifyStagingInfrastructure.js';
@@ -172,6 +177,168 @@ describe('Phase 09B: MongoDB Atlas Staging Isolation, TLS Enforcement & Index Ve
         );
       } finally {
         fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+    });
+
+    it('enables IPv4-only family=4 and autoSelectFamily=false strictly for APP_ENV=staging while preserving TLS and production defaults', async () => {
+      // 1. Allowed only when APP_ENV=staging and NODE_ENV !== test
+      const stagingIpv4Env = envSchema.safeParse({
+        NODE_ENV: 'development',
+        APP_ENV: 'staging',
+        MONGODB_URI: 'mongodb://localhost:27017/autodesk_dev',
+        STAGING_MONGODB_URI:
+          'mongodb+srv://stguser:stgpass@stg-cluster.mongodb.net/autodesk_staging',
+        STAGING_MONGO_IPV4_ONLY: 'true',
+        JWT_SECRET: 'dev_jwt_secret_at_least_16_chars_long',
+      });
+      expect(stagingIpv4Env.success).toBe(true);
+      if (stagingIpv4Env.success) {
+        expect(stagingIpv4Env.data.STAGING_MONGO_IPV4_ONLY).toBe(true);
+        const opts = resolveMongoConnectOptions(stagingIpv4Env.data);
+        expect(opts.family).toBe(4);
+        expect(opts.autoSelectFamily).toBe(false);
+        expect(opts.tls).toBe(true);
+        expect(opts.tlsAllowInvalidCertificates).toBe(false);
+      }
+
+      // 2. Default production configuration remains completely unchanged
+      const defaultProd = envSchema.safeParse(validProdBase);
+      expect(defaultProd.success).toBe(true);
+      if (defaultProd.success) {
+        expect(defaultProd.data.STAGING_MONGO_IPV4_ONLY).toBe(false);
+        const prodOpts = resolveMongoConnectOptions(defaultProd.data);
+        expect(prodOpts.family).toBeUndefined();
+        expect(prodOpts.autoSelectFamily).toBeUndefined();
+        expect(prodOpts.tls).toBe(true);
+        expect(prodOpts.tlsAllowInvalidCertificates).toBe(false);
+      }
+
+      // 3. Production rejects staging-only IPv4 configuration
+      const prodWithStagingIpv4 = envSchema.safeParse({
+        ...validProdBase,
+        STAGING_MONGO_IPV4_ONLY: 'true',
+      });
+      expect(prodWithStagingIpv4.success).toBe(false);
+      expect(() =>
+        resolveMongoConnectOptions({
+          NODE_ENV: 'production',
+          APP_ENV: 'production',
+          STAGING_MONGO_IPV4_ONLY: true,
+        }),
+      ).toThrow(/STAGING_MONGO_IPV4_ONLY/i);
+
+      // 4. Test environment rejects staging-only IPv4 configuration and ignores .env flag
+      expect(
+        envSchema.safeParse({
+          NODE_ENV: 'test',
+          APP_ENV: 'test',
+          MONGODB_URI: 'mongodb://localhost:27017/autodesk_test',
+          JWT_SECRET: 'test_jwt_secret_min_16_characters_needed',
+          STAGING_MONGO_IPV4_ONLY: 'true',
+        }).success,
+      ).toBe(false);
+
+      expect(
+        envSchema.safeParse({
+          NODE_ENV: 'test',
+          APP_ENV: 'staging',
+          MONGODB_URI: 'mongodb://localhost:27017/autodesk_test',
+          STAGING_MONGODB_URI:
+            'mongodb+srv://stguser:stgpass@stg-cluster.mongodb.net/autodesk_staging',
+          STAGING_MONGO_IPV4_ONLY: 'true',
+          JWT_SECRET: 'test_jwt_secret_min_16_characters_needed',
+        }).success,
+      ).toBe(false);
+
+      expect(() =>
+        resolveMongoConnectOptions({
+          NODE_ENV: 'test',
+          APP_ENV: 'test',
+          STAGING_MONGO_IPV4_ONLY: true,
+        }),
+      ).toThrow(/STAGING_MONGO_IPV4_ONLY/i);
+
+      await expect(
+        dbConnection.connect('mongodb+srv://u:p@stg.example.mongodb.net/autodesk_staging', {
+          ipv4Only: true,
+        }),
+      ).rejects.toThrow(/STAGING_MONGO_IPV4_ONLY/i);
+
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'autodesk-ipv4-isolation-'));
+      try {
+        fs.writeFileSync(
+          path.join(tmpDir, '.env'),
+          'APP_ENV=staging\nSTAGING_MONGO_IPV4_ONLY=true\nMONGODB_URI=mongodb://localhost:27017/autodesk_dev\n',
+          'utf8',
+        );
+        const parsedTest = loadApiEnvironment({ NODE_ENV: 'test' }, [tmpDir]);
+        expect(parsedTest.STAGING_MONGO_IPV4_ONLY).toBe(false);
+        expect(parsedTest.APP_ENV).toBe('test');
+      } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+    });
+
+    it('probes all SRV shard nodes with TLS verification enabled and verifies IPv6 fallback prevention in IPv4-only mode', async () => {
+      const capturedTlsCalls: Array<Record<string, unknown>> = [];
+      const tlsSpy = vi.spyOn(tls, 'connect').mockImplementation(((opts: tls.ConnectionOptions) => {
+        capturedTlsCalls.push(opts as unknown as Record<string, unknown>);
+        const fakeSocket = new EventEmitter() as tls.TLSSocket;
+        Object.assign(fakeSocket, {
+          remoteAddress: '159.41.192.59',
+          remoteFamily: 'IPv4',
+          authorized: true,
+          getProtocol: () => 'TLSv1.3',
+          destroy: vi.fn(),
+        });
+        queueMicrotask(() => fakeSocket.emit('secureConnect'));
+        return fakeSocket;
+      }) as typeof tls.connect);
+
+      const srvSpy = vi.spyOn(dns, 'resolveSrv').mockResolvedValue([
+        { name: 'shard-00-00.example.mongodb.net', port: 27017, priority: 0, weight: 0 },
+        { name: 'shard-00-01.example.mongodb.net', port: 27017, priority: 0, weight: 0 },
+        { name: 'shard-00-02.example.mongodb.net', port: 27017, priority: 0, weight: 0 },
+      ]);
+
+      try {
+        const diag = await probeMongoNodesTls(
+          'mongodb+srv://stguser:stgpass@stg-cluster.example.mongodb.net/autodesk_staging',
+          true,
+          probeMongoNodeTls,
+        );
+
+        expect(diag.ipv4OnlyModeEnabled).toBe(true);
+        expect(diag.configuredFamily).toBe(4);
+        expect(diag.ipv6FallbackPrevented).toBe(true);
+        expect(diag.nodes).toHaveLength(3);
+        expect(diag.nodes.every((n) => n.selectedFamily === 'IPv4' && n.tlsVerified)).toBe(true);
+        expect(capturedTlsCalls).toHaveLength(3);
+        for (const call of capturedTlsCalls) {
+          expect(call.family).toBe(4);
+          expect(call.autoSelectFamily).toBe(false);
+          expect(call.rejectUnauthorized).toBe(true);
+        }
+
+        // Verify ipv6FallbackPrevented becomes false if any node still resolves via IPv6
+        const driftDiag = await probeMongoNodesTls(
+          'mongodb+srv://stguser:stgpass@stg-cluster.example.mongodb.net/autodesk_staging',
+          true,
+          async (host, port) => ({
+            host,
+            port,
+            selectedAddress: '64:ff9b::9f29:c03b',
+            selectedFamily: 'IPv6',
+            tlsVerified: false,
+            tlsProtocol: null,
+            latencyMs: 100,
+            error: 'ERR_SSL_TLSV1_ALERT_INTERNAL_ERROR',
+          }),
+        );
+        expect(driftDiag.ipv6FallbackPrevented).toBe(false);
+      } finally {
+        tlsSpy.mockRestore();
+        srvSpy.mockRestore();
       }
     });
   });

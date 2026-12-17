@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import dns from 'node:dns/promises';
+import tls from 'node:tls';
 import mongoose from 'mongoose';
 import { config, resolveActiveMongoUri } from '../config/env.js';
 import { dbConnection } from '../database/connection.js';
@@ -410,11 +412,132 @@ export async function verifyCoreIndexesNonDestructively(): Promise<NonDestructiv
   };
 }
 
+export interface MongoNodeTlsProbeResult {
+  host: string;
+  port: number;
+  selectedAddress: string | null;
+  selectedFamily: string | null;
+  tlsVerified: boolean;
+  tlsProtocol: string | null;
+  latencyMs: number;
+  error?: string;
+}
+
+export interface MongoClusterNetworkDiagnostics {
+  ipv4OnlyModeEnabled: boolean;
+  configuredFamily: 4 | 'auto';
+  ipv6FallbackPrevented: boolean;
+  nodes: MongoNodeTlsProbeResult[];
+}
+
+export async function probeMongoNodeTls(
+  host: string,
+  port: number,
+  ipv4Only: boolean,
+): Promise<MongoNodeTlsProbeResult> {
+  return new Promise((resolve) => {
+    const start = Date.now();
+    const socket = tls.connect({
+      host,
+      port,
+      servername: host,
+      rejectUnauthorized: true,
+      timeout: 5000,
+      ...(ipv4Only ? { family: 4, autoSelectFamily: false } : {}),
+    });
+
+    socket.on('secureConnect', () => {
+      const result: MongoNodeTlsProbeResult = {
+        host,
+        port,
+        selectedAddress: socket.remoteAddress ?? null,
+        selectedFamily: socket.remoteFamily ?? null,
+        tlsVerified: Boolean(socket.authorized),
+        tlsProtocol: socket.getProtocol() ?? null,
+        latencyMs: Date.now() - start,
+      };
+      socket.destroy();
+      resolve(result);
+    });
+
+    socket.on('error', (err: NodeJS.ErrnoException) => {
+      resolve({
+        host,
+        port,
+        selectedAddress: socket.remoteAddress ?? null,
+        selectedFamily: socket.remoteFamily ?? null,
+        tlsVerified: false,
+        tlsProtocol: null,
+        latencyMs: Date.now() - start,
+        error: err.code || err.message.trim(),
+      });
+    });
+
+    socket.on('timeout', () => {
+      socket.destroy();
+      resolve({
+        host,
+        port,
+        selectedAddress: null,
+        selectedFamily: null,
+        tlsVerified: false,
+        tlsProtocol: null,
+        latencyMs: Date.now() - start,
+        error: 'TLS_TIMEOUT',
+      });
+    });
+  });
+}
+
+/**
+ * Probes all resolved MongoDB hosts using TLS with certificate verification enabled
+ * (`rejectUnauthorized: true`), recording actual selected IP family and remote address
+ * without ever exposing credentials or full connection strings.
+ */
+export async function probeMongoNodesTls(
+  uri: string,
+  ipv4Only: boolean,
+  nodeProber: typeof probeMongoNodeTls = probeMongoNodeTls,
+): Promise<MongoClusterNetworkDiagnostics> {
+  const parsed = new URL(uri);
+  let targets: Array<{ host: string; port: number }> = [];
+
+  if (parsed.protocol === 'mongodb+srv:') {
+    const srvRecords = await dns.resolveSrv(`_mongodb._tcp.${parsed.hostname}`);
+    targets = srvRecords
+      .map((r) => ({ host: r.name, port: r.port }))
+      .sort((a, b) => a.host.localeCompare(b.host));
+  } else {
+    targets = [
+      {
+        host: parsed.hostname,
+        port: parsed.port ? Number(parsed.port) : 27017,
+      },
+    ];
+  }
+
+  const nodes: MongoNodeTlsProbeResult[] = [];
+  for (const target of targets) {
+    nodes.push(await nodeProber(target.host, target.port, ipv4Only));
+  }
+
+  const anyIpv6Selected = nodes.some((n) => n.selectedFamily === 'IPv6');
+  const ipv6FallbackPrevented = ipv4Only && nodes.length > 0 && !anyIpv6Selected;
+
+  return {
+    ipv4OnlyModeEnabled: ipv4Only,
+    configuredFamily: ipv4Only ? 4 : 'auto',
+    ipv6FallbackPrevented,
+    nodes,
+  };
+}
+
 export async function runStagingVerification(): Promise<VerificationCheckResult[]> {
   const results: VerificationCheckResult[] = [];
   const runId = `stg-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
   const testRecipient = getArgValue('test-recipient');
   const targetMongoUri = resolveActiveMongoUri(config);
+  const policySummary = dbConnection.getConnectionPolicySummary();
 
   assertNotProductionTarget(targetMongoUri);
 
@@ -431,9 +554,52 @@ export async function runStagingVerification(): Promise<VerificationCheckResult[
 
   // 2. MongoDB Live Check
   let dbConnected = false;
+  let networkDiag: MongoClusterNetworkDiagnostics | null = null;
+  if (policySummary.appEnv === 'staging' || policySummary.ipv4Only) {
+    try {
+      networkDiag = await probeMongoNodesTls(targetMongoUri, policySummary.ipv4Only);
+    } catch (diagErr) {
+      results.push({
+        area: 'MONGODB',
+        name: 'MongoDB Per-Node Address Family & TLS Diagnostics',
+        status: 'FAIL',
+        details: `ipv4OnlyModeEnabled=${policySummary.ipv4Only}, configuredFamily=${policySummary.family}, probeError=${diagErr instanceof Error ? diagErr.message : String(diagErr)}`,
+      });
+    }
+  }
+
   try {
-    await dbConnection.connect(targetMongoUri);
+    await dbConnection.connect(targetMongoUri, { ipv4Only: policySummary.ipv4Only });
     dbConnected = true;
+    const socketDiagnostics = dbConnection.getSocketEndpointDiagnostics();
+
+    if (networkDiag) {
+      const allNodesTlsOk =
+        networkDiag.nodes.length > 0 && networkDiag.nodes.every((n) => n.tlsVerified);
+      const driverHasIpv6 = socketDiagnostics.some((s) => s.remoteFamily === 'IPv6');
+      const ipv6FallbackPrevented =
+        networkDiag.ipv6FallbackPrevented && (!policySummary.ipv4Only || !driverHasIpv6);
+      const perNodeSummary = networkDiag.nodes
+        .map(
+          (n) =>
+            `${n.host}=${n.selectedAddress ?? 'none'}(${n.selectedFamily ?? 'unknown'},tlsVerified=${n.tlsVerified}${n.tlsProtocol ? `,${n.tlsProtocol}` : ''}${n.error ? `,err=${n.error}` : ''})`,
+        )
+        .join('; ');
+      const driverSummary = socketDiagnostics
+        .map(
+          (s) =>
+            `${s.serverAddress}->${s.remoteAddress ?? 'unknown'}(${s.remoteFamily ?? 'unknown'})`,
+        )
+        .join(', ');
+
+      results.push({
+        area: 'MONGODB',
+        name: 'MongoDB Address Family & Per-Node TLS Diagnostics',
+        status:
+          allNodesTlsOk && (!policySummary.ipv4Only || ipv6FallbackPrevented) ? 'PASS' : 'FAIL',
+        details: `ipv4OnlyModeEnabled=${policySummary.ipv4Only}, configuredFamily=${policySummary.family}, ipv6FallbackPrevented=${ipv6FallbackPrevented}, driverSockets=[${driverSummary}], nodeProbes=[${perNodeSummary}]`,
+      });
+    }
 
     const readiness = await healthService.getReadiness();
     results.push({
@@ -542,6 +708,20 @@ export async function runStagingVerification(): Promise<VerificationCheckResult[
         : `Read-only index audit detected issues: ${issueParts.join(' | ')}`,
     });
   } catch (dbErr) {
+    if (networkDiag) {
+      const perNodeSummary = networkDiag.nodes
+        .map(
+          (n) =>
+            `${n.host}=${n.selectedAddress ?? 'none'}(${n.selectedFamily ?? 'unknown'},tlsVerified=${n.tlsVerified}${n.error ? `,err=${n.error}` : ''})`,
+        )
+        .join('; ');
+      results.push({
+        area: 'MONGODB',
+        name: 'MongoDB Address Family & Per-Node TLS Diagnostics',
+        status: 'FAIL',
+        details: `ipv4OnlyModeEnabled=${policySummary.ipv4Only}, configuredFamily=${policySummary.family}, ipv6FallbackPrevented=${networkDiag.ipv6FallbackPrevented}, nodeProbes=[${perNodeSummary}]`,
+      });
+    }
     results.push({
       area: 'MONGODB',
       name: 'MongoDB Staging Connection',

@@ -38,6 +38,7 @@ export function loadApiEnvironment(
     // Enforce isolated test scope regardless of ambient/root .env APP_ENV
     targetEnv.NODE_ENV = 'test';
     targetEnv.APP_ENV = 'test';
+    targetEnv.STAGING_MONGO_IPV4_ONLY = 'false';
     targetEnv.MONGODB_URI = targetEnv.MONGODB_URI || 'mongodb://localhost:27017/autodesk_test';
     targetEnv.JWT_SECRET = targetEnv.JWT_SECRET || 'test_jwt_secret_min_16_characters_needed';
   } else {

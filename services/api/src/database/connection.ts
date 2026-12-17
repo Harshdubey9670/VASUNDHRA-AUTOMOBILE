@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { isTlsSecureMongoUri } from '@autodesk/validation';
+import { isTlsSecureMongoUri, type EnvConfig } from '@autodesk/validation';
 import { config } from '../config/env.js';
 import { logger } from '../utils/logger.js';
 
@@ -16,6 +16,41 @@ export interface DatabaseStatus {
 
 export interface ConnectOptions {
   enforceTls?: boolean;
+  ipv4Only?: boolean;
+}
+
+export interface SocketEndpointDiagnostic {
+  serverAddress: string;
+  remoteAddress: string | null;
+  remoteFamily: string | null;
+}
+
+/**
+ * Resolves Mongoose/MongoDB driver connection options without weakening TLS or
+ * altering default production networking. `family: 4` and `autoSelectFamily: false`
+ * are permitted strictly when `APP_ENV=staging` (and never in production or test).
+ */
+export function resolveMongoConnectOptions(
+  cfg: Pick<EnvConfig, 'NODE_ENV' | 'APP_ENV' | 'STAGING_MONGO_IPV4_ONLY'>,
+  options: ConnectOptions = {},
+): mongoose.ConnectOptions {
+  const effectiveAppEnv =
+    cfg.APP_ENV || (cfg.NODE_ENV === 'production' ? 'production' : cfg.NODE_ENV);
+  const enforceTls =
+    options.enforceTls ?? (cfg.NODE_ENV === 'production' || effectiveAppEnv === 'staging');
+  const useIpv4Only = options.ipv4Only ?? Boolean(cfg.STAGING_MONGO_IPV4_ONLY);
+
+  if (useIpv4Only && (effectiveAppEnv !== 'staging' || cfg.NODE_ENV === 'test')) {
+    throw new Error(
+      'Refusing IPv4-only MongoDB mode: STAGING_MONGO_IPV4_ONLY is permitted only when APP_ENV=staging and never in production or test.',
+    );
+  }
+
+  return {
+    ...DEFAULT_POOL_AND_TIMEOUTS,
+    ...(enforceTls ? { tls: true, tlsAllowInvalidCertificates: false } : {}),
+    ...(useIpv4Only ? { family: 4, autoSelectFamily: false } : {}),
+  };
 }
 
 const DEFAULT_POOL_AND_TIMEOUTS = {
@@ -55,16 +90,88 @@ class DatabaseConnectionManager {
   }
 
   public getConnectionPolicySummary() {
+    const effectiveAppEnv =
+      config.APP_ENV || (config.NODE_ENV === 'production' ? 'production' : config.NODE_ENV);
+    const ipv4Only = Boolean(
+      config.STAGING_MONGO_IPV4_ONLY && effectiveAppEnv === 'staging' && config.NODE_ENV !== 'test',
+    );
     return {
       ...DEFAULT_POOL_AND_TIMEOUTS,
-      tlsRequired: config.NODE_ENV === 'production' || config.APP_ENV === 'staging',
-      appEnv: config.APP_ENV || config.NODE_ENV,
+      tlsRequired: config.NODE_ENV === 'production' || effectiveAppEnv === 'staging',
+      appEnv: effectiveAppEnv,
+      ipv4Only,
+      family: ipv4Only ? (4 as const) : ('auto' as const),
+      ipv6FallbackPrevented: ipv4Only,
     };
   }
 
+  /**
+   * Inspects active MongoDB driver socket endpoints safely (remote IP + family only).
+   */
+  public getSocketEndpointDiagnostics(): SocketEndpointDiagnostic[] {
+    if (mongoose.connection.readyState !== 1) {
+      return [];
+    }
+    const endpoints: SocketEndpointDiagnostic[] = [];
+    try {
+      const client = mongoose.connection.getClient() as unknown as {
+        topology?: {
+          s?: {
+            servers?: Map<
+              string,
+              {
+                s?: {
+                  pool?: {
+                    connections?: Iterable<{
+                      stream?: { remoteAddress?: string; remoteFamily?: string };
+                    }>;
+                  };
+                  monitor?: {
+                    connection?: {
+                      stream?: { remoteAddress?: string; remoteFamily?: string };
+                    };
+                  };
+                };
+              }
+            >;
+          };
+        };
+      };
+      const servers = client.topology?.s?.servers;
+      if (!servers) {
+        return endpoints;
+      }
+      for (const [serverAddress, server] of servers.entries()) {
+        let remoteAddress: string | null = null;
+        let remoteFamily: string | null = null;
+        const poolConns = server.s?.pool?.connections;
+        if (poolConns) {
+          for (const conn of poolConns) {
+            if (conn.stream?.remoteAddress) {
+              remoteAddress = conn.stream.remoteAddress;
+              remoteFamily = conn.stream.remoteFamily ?? null;
+              break;
+            }
+          }
+        }
+        if (!remoteAddress && server.s?.monitor?.connection?.stream?.remoteAddress) {
+          remoteAddress = server.s.monitor.connection.stream.remoteAddress;
+          remoteFamily = server.s.monitor.connection.stream.remoteFamily ?? null;
+        }
+        endpoints.push({ serverAddress, remoteAddress, remoteFamily });
+      }
+    } catch {
+      // Never fail health/diagnostics on driver internal shape differences
+    }
+    return endpoints;
+  }
+
   public async connect(uri: string, options: ConnectOptions = {}): Promise<void> {
+    const connectOptions = resolveMongoConnectOptions(config, options);
+    const effectiveAppEnv =
+      config.APP_ENV || (config.NODE_ENV === 'production' ? 'production' : config.NODE_ENV);
     const enforceTls =
-      options.enforceTls ?? (config.NODE_ENV === 'production' || config.APP_ENV === 'staging');
+      options.enforceTls ?? (config.NODE_ENV === 'production' || effectiveAppEnv === 'staging');
 
     if (enforceTls && !isTlsSecureMongoUri(uri)) {
       throw new Error(
@@ -87,12 +194,11 @@ class DatabaseConnectionManager {
       logger.info('Connecting to MongoDB Atlas / Database...', {
         // Safe host logging without credentials
         host: uri.replace(/\/\/.*@/, '//<credentials>@').split('?')[0],
+        ipv4OnlyMode: connectOptions.family === 4,
+        addressFamily: connectOptions.family ?? 'auto',
       });
 
-      await mongoose.connect(uri, {
-        ...DEFAULT_POOL_AND_TIMEOUTS,
-        ...(enforceTls ? { tls: true, tlsAllowInvalidCertificates: false } : {}),
-      });
+      await mongoose.connect(uri, connectOptions);
 
       this.isConnecting = false;
     } catch (error) {

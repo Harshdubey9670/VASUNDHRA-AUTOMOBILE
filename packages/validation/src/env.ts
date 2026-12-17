@@ -10,6 +10,11 @@ export const envBaseSchema = z.object({
   // Database
   MONGODB_URI: z.string().min(1, 'MONGODB_URI is required'),
   STAGING_MONGODB_URI: z.string().trim().optional(),
+  STAGING_MONGO_IPV4_ONLY: z
+    .string()
+    .optional()
+    .default('false')
+    .transform((val) => val.toLowerCase() === 'true'),
   MONGODB_DEBUG: z
     .string()
     .optional()
@@ -279,6 +284,15 @@ export const envSchema = envBaseSchema.superRefine((data, ctx) => {
         message: 'Valid EMAIL_FROM sender address is required when EMAIL_PROVIDER is ses',
       });
     }
+  }
+
+  if (data.STAGING_MONGO_IPV4_ONLY && (data.APP_ENV !== 'staging' || data.NODE_ENV === 'test')) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['STAGING_MONGO_IPV4_ONLY'],
+      message:
+        'STAGING_MONGO_IPV4_ONLY=true is permitted only when APP_ENV=staging and never in production, development, or test.',
+    });
   }
 
   if (data.APP_ENV === 'staging') {
