@@ -49,24 +49,33 @@ Implemented and unit-verified directly in codebase:
 
 ---
 
-## 4. Phase 09B.5 — Non-Destructive Index Verification (`PASS` on 19 Models)
+## 4. Phase 09B.5 — Strictly Read-Only Index Audit & Test Isolation (`PASS` Locally / `NOT TESTED` Live Atlas)
 
-Audited via `verifyCoreIndexesNonDestructively()` (using non-destructive `createIndexes()` + `collection.indexes()`, never dropping custom indexes) against both a fresh clean database and the local test DB:
+### A. Strictly Read-Only Index Audit (`auditCoreIndexesReadOnly`)
 
-- **Zero conflicting schema definitions** across all **19** collections/models:
+Audited via `auditCoreIndexesReadOnly()` (strictly read-only `collection.indexes()` comparison against `schema.indexes()`, never calling `createIndexes()`, `syncIndexes()`, or `dropIndex()`) against the local test DB:
+
+- **Privileges Required:** Compatible with a least-privilege `readWrite` application account on `autodesk_staging` (`atlasAdmin` is never required or permitted for application verification).
+- **Migration Separation:** If missing or mismatched indexes are detected (or collections do not yet exist in a fresh staging database), the audit reports `migrationRequired: true` and lists missing, unexpected, and mismatched indexes so an explicitly authorized migration account (e.g., scoped `dbAdmin` on `autodesk_staging`) can apply index changes separately — without elevating the runtime `readWrite` account.
+- **Zero drift or conflicts** across all **19** collections/models locally:
   `Users=4`, `Sessions=6`, `Customers=9`, `CustomerDocuments=7`, `Suppliers=7`, `VehicleModels=9`, `PurchaseEntries=7`, `VehicleInventories=12`, `Sales=11`, `InstallmentPlans=7`, `Installments=9`, `Payments=12`, `PaymentAllocations=5`, `FinancialAudits=13`, `SecurityAudits=11`, `VaultDocuments=12`, `StockMovements=4`, `SchedulerLocks=3`, `Counters=1`.
 - Confirmed `VehicleInventory` partial unique index allows multiple units omitting `engineNumber` while raising `E11000` on duplicate non-empty `engineNumber` values.
+
+### B. Test Environment Isolation
+
+- `npm test` and workspace test scripts enforce `NODE_ENV=test` and `APP_ENV=test` cross-platform via `cross-env` (`package.json`, `services/api/package.json`, `apps/web/package.json`) and Vitest `test.env` (`services/api/vitest.config.ts`).
+- `loadApiEnvironment()` in [services/api/src/config/env.ts](file:///Users/harshdubey123/Downloads/Vasundhra/services/api/src/config/env.ts) skips `.env` when `NODE_ENV === 'test'`, loads only `.env.test`, and keeps `APP_ENV='test'` and `mongodb://localhost:27017/autodesk_test` isolated even if `.env` sets `APP_ENV=staging`. Staging and production validation rules remain unchanged whenever `NODE_ENV !== 'test'`.
 
 ---
 
 ## 5. Verification Status Matrix (Strict Classification)
 
-| Check                                                | Status                                                      | Evidence                                                                                                                                            |
-| ---------------------------------------------------- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Atlas M10 `ap-south-1` cluster provisioning          | **`BLOCKED`**                                               | Awaiting owner billing approval & Atlas account access (`STAGING_MONGODB_URI` unset)                                                                |
-| Atlas TLS & certificate validation (`code + policy`) | **`PASS`** _(Code)_ / **`BLOCKED`** _(Live Atlas)_          | Code rejects TLS bypass (`phase09bAtlasReadiness.test.ts`); live Atlas handshake blocked                                                            |
-| `STAGING_MONGODB_URI` / production isolation guard   | **`PASS`** _(Code + Tests)_                                 | Verified in [phase09bAtlasReadiness.test.ts](file:///Users/harshdubey123/Downloads/Vasundhra/services/api/src/tests/phase09bAtlasReadiness.test.ts) |
-| Atlas Network Allowlist & least-privilege DB user    | **`BLOCKED`**                                               | Requires provisioned Atlas staging project                                                                                                          |
-| Atlas Replica-Set topology & live transactions       | **`FAIL`** _(Local `standalone`)_ / **`BLOCKED`** _(Atlas)_ | `verify:staging` reported `standalone` (`supported: false`) locally; Atlas staging URI not available                                                |
-| Non-destructive 19-collection index audit            | **`PASS`** _(Local MongoDB)_ / **`NOT TESTED`** _(Atlas)_   | `0` conflicts across 19 models locally; re-run against Atlas once `STAGING_MONGODB_URI` is set                                                      |
-| Atlas Backup / PITR configuration & restore drill    | **`BLOCKED`**                                               | Continuous Backup/PITR verification awaits M10+ staging cluster                                                                                     |
+| Check                                                | Status                                                      | Evidence                                                                                                                                              |
+| ---------------------------------------------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Atlas M10 `ap-south-1` cluster provisioning          | **`BLOCKED`**                                               | Awaiting owner billing approval & Atlas account access (`STAGING_MONGODB_URI` unset)                                                                  |
+| Atlas TLS & certificate validation (`code + policy`) | **`PASS`** _(Code)_ / **`BLOCKED`** _(Live Atlas)_          | Code rejects TLS bypass (`phase09bAtlasReadiness.test.ts`); live Atlas handshake blocked                                                              |
+| `STAGING_MONGODB_URI` / production isolation guard   | **`PASS`** _(Code + Tests)_                                 | Verified in [phase09bAtlasReadiness.test.ts](file:///Users/harshdubey123/Downloads/Vasundhra/services/api/src/tests/phase09bAtlasReadiness.test.ts)   |
+| Atlas Network Allowlist & least-privilege DB user    | **`BLOCKED`**                                               | Requires provisioned Atlas staging project                                                                                                            |
+| Atlas Replica-Set topology & live transactions       | **`FAIL`** _(Local `standalone`)_ / **`BLOCKED`** _(Atlas)_ | `verify:staging` reported `standalone` (`supported: false`) locally; Atlas staging URI not available                                                  |
+| Non-destructive 19-collection index audit            | **`PASS`** _(Local MongoDB)_ / **`NOT TESTED`** _(Atlas)_   | `0` missing/unexpected/mismatched across 19 models via read-only `collection.indexes()` locally; live Atlas audit awaits least-privilege verification |
+| Atlas Backup / PITR configuration & restore drill    | **`BLOCKED`**                                               | Continuous Backup/PITR verification awaits M10+ staging cluster                                                                                       |

@@ -74,31 +74,340 @@ export const CORE_COLLECTIONS_FOR_INDEX_AUDIT = [
   { name: 'Counters', model: Counter },
 ] as const;
 
+export interface MissingIndexIssue {
+  collection: string;
+  indexName: string;
+  key: Record<string, unknown>;
+  expectedOptions: Record<string, unknown>;
+  reason: string;
+}
+
+export interface UnexpectedIndexIssue {
+  collection: string;
+  indexName: string;
+  key: Record<string, unknown>;
+}
+
+export interface MismatchedIndexIssue {
+  collection: string;
+  indexName: string;
+  key: Record<string, unknown>;
+  differences: string[];
+  expectedOptions: Record<string, unknown>;
+  actualOptions: Record<string, unknown>;
+}
+
+export interface ReadOnlyIndexAuditResult {
+  readOnly: true;
+  indexCounts: Record<string, number>;
+  missing: MissingIndexIssue[];
+  unexpected: UnexpectedIndexIssue[];
+  mismatched: MismatchedIndexIssue[];
+  readErrors: Array<{ collection: string; error: string }>;
+  migrationRequired: boolean;
+  migrationGuidance: string | null;
+}
+
 export interface NonDestructiveIndexAuditResult {
   indexCounts: Record<string, number>;
   conflicts: Array<{ collection: string; error: string }>;
+  audit: ReadOnlyIndexAuditResult;
 }
 
-export async function verifyCoreIndexesNonDestructively(): Promise<NonDestructiveIndexAuditResult> {
-  const indexCounts: Record<string, number> = {};
-  const conflicts: Array<{ collection: string; error: string }> = [];
+export type AuditableCollectionEntry = {
+  readonly name: string;
+  readonly model: {
+    readonly schema: {
+      indexes(): Array<[Record<string, unknown>, Record<string, unknown>]>;
+    };
+    readonly collection: {
+      indexes(): Promise<Array<Record<string, unknown>>>;
+    };
+  };
+};
 
-  for (const entry of CORE_COLLECTIONS_FOR_INDEX_AUDIT) {
+function stableCanonicalJson(value: unknown): string {
+  if (value === null || typeof value !== 'object') {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => stableCanonicalJson(item)).join(',')}]`;
+  }
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, v]) => v !== undefined)
+    .sort(([a], [b]) => a.localeCompare(b));
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableCanonicalJson(v)}`).join(',')}}`;
+}
+
+function buildSchemaKeySignature(spec: Record<string, unknown>): string {
+  const entries = Object.entries(spec);
+  if (entries.some(([, val]) => val === 'text')) {
+    const textFields = entries
+      .filter(([, val]) => val === 'text')
+      .map(([k]) => k)
+      .sort();
+    const otherFields = entries.filter(([, val]) => val !== 'text');
+    return `text:${JSON.stringify(textFields)}|other:${JSON.stringify(otherFields)}`;
+  }
+  return `key:${JSON.stringify(entries)}`;
+}
+
+function buildActualKeySignature(actual: Record<string, unknown>): string {
+  const key = (actual.key as Record<string, unknown>) || {};
+  if (key._fts === 'text') {
+    const weights = (actual.weights as Record<string, unknown>) || {};
+    const textFields = Object.keys(weights).sort();
+    const otherFields = Object.entries(key).filter(([k]) => k !== '_fts' && k !== '_ftsx');
+    return `text:${JSON.stringify(textFields)}|other:${JSON.stringify(otherFields)}`;
+  }
+  return `key:${JSON.stringify(Object.entries(key))}`;
+}
+
+function formatDefaultIndexName(
+  spec: Record<string, unknown>,
+  opts: Record<string, unknown>,
+): string {
+  if (typeof opts.name === 'string' && opts.name.length > 0) {
+    return opts.name;
+  }
+  return Object.entries(spec)
+    .map(([k, v]) => `${k}_${String(v)}`)
+    .join('_');
+}
+
+function extractComparableOptions(
+  opts: Record<string, unknown>,
+  explicitSchemaOpts?: Record<string, unknown>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {
+    unique: Boolean(opts.unique),
+    sparse: Boolean(opts.sparse),
+  };
+  if (typeof opts.expireAfterSeconds === 'number') {
+    out.expireAfterSeconds = opts.expireAfterSeconds;
+  }
+  if (opts.partialFilterExpression !== undefined) {
+    out.partialFilterExpression = opts.partialFilterExpression;
+  }
+  if (explicitSchemaOpts) {
+    if (explicitSchemaOpts.weights !== undefined && opts.weights !== undefined) {
+      out.weights = opts.weights;
+    }
+    if (
+      typeof explicitSchemaOpts.default_language === 'string' &&
+      opts.default_language !== undefined
+    ) {
+      out.default_language = opts.default_language;
+    }
+    if (typeof explicitSchemaOpts.name === 'string' && typeof opts.name === 'string') {
+      out.name = opts.name;
+    }
+  }
+  return out;
+}
+
+function isNamespaceNotFoundError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') {
+    return false;
+  }
+  const e = err as { code?: unknown; codeName?: unknown; message?: unknown };
+  return (
+    e.code === 26 ||
+    e.codeName === 'NamespaceNotFound' ||
+    (typeof e.message === 'string' && /ns does not exist/i.test(e.message))
+  );
+}
+
+/**
+ * Performs a strictly read-only MongoDB index audit via `collection.indexes()`
+ * without ever calling `createIndexes`, `syncIndexes`, `dropIndex`, or any
+ * other index-mutating operation. Compatible with a `readWrite`-only DB user.
+ */
+export async function auditCoreIndexesReadOnly(
+  collections: ReadonlyArray<AuditableCollectionEntry> = CORE_COLLECTIONS_FOR_INDEX_AUDIT,
+): Promise<ReadOnlyIndexAuditResult> {
+  const indexCounts: Record<string, number> = {};
+  const missing: MissingIndexIssue[] = [];
+  const unexpected: UnexpectedIndexIssue[] = [];
+  const mismatched: MismatchedIndexIssue[] = [];
+  const readErrors: Array<{ collection: string; error: string }> = [];
+
+  for (const entry of collections) {
+    const schemaIndexes = entry.model.schema.indexes();
+    let actualIndexes: Array<Record<string, unknown>> = [];
+    let collectionMissing = false;
+
     try {
-      // createIndexes builds missing schema indexes WITHOUT dropping existing custom indexes
-      await entry.model.createIndexes();
+      actualIndexes = await entry.model.collection.indexes();
     } catch (err) {
-      conflicts.push({
-        collection: entry.name,
-        error: err instanceof Error ? err.message : String(err),
-      });
+      if (isNamespaceNotFoundError(err)) {
+        collectionMissing = true;
+        actualIndexes = [];
+      } else {
+        readErrors.push({
+          collection: entry.name,
+          error: err instanceof Error ? err.message : String(err),
+        });
+        indexCounts[entry.name] = 0;
+        continue;
+      }
     }
 
-    const actualIndexes = await entry.model.collection.indexes().catch(() => []);
     indexCounts[entry.name] = actualIndexes.length;
+
+    if (collectionMissing) {
+      for (const [spec, opts] of schemaIndexes) {
+        missing.push({
+          collection: entry.name,
+          indexName: formatDefaultIndexName(spec, opts),
+          key: spec,
+          expectedOptions: extractComparableOptions(opts, opts),
+          reason:
+            'Collection does not exist yet in target database; initial index migration required.',
+        });
+      }
+      continue;
+    }
+
+    const nonIdActual = actualIndexes.filter((idx) => idx.name !== '_id_');
+    const matchedActualPositions = new Set<number>();
+
+    for (const [spec, opts] of schemaIndexes) {
+      const expectedSig = buildSchemaKeySignature(spec);
+      const matchPos = nonIdActual.findIndex(
+        (actual, pos) =>
+          !matchedActualPositions.has(pos) && buildActualKeySignature(actual) === expectedSig,
+      );
+
+      if (matchPos === -1) {
+        missing.push({
+          collection: entry.name,
+          indexName: formatDefaultIndexName(spec, opts),
+          key: spec,
+          expectedOptions: extractComparableOptions(opts, opts),
+          reason: 'Expected schema index was not found on collection.',
+        });
+        continue;
+      }
+
+      matchedActualPositions.add(matchPos);
+      const actual = nonIdActual[matchPos]!;
+      const expectedOpts = extractComparableOptions(opts, opts);
+      const actualOpts = extractComparableOptions(actual, opts);
+      const differences: string[] = [];
+
+      if (expectedOpts.unique !== actualOpts.unique) {
+        differences.push(
+          `unique: expected=${String(expectedOpts.unique)}, actual=${String(actualOpts.unique)}`,
+        );
+      }
+      if (expectedOpts.sparse !== actualOpts.sparse) {
+        differences.push(
+          `sparse: expected=${String(expectedOpts.sparse)}, actual=${String(actualOpts.sparse)}`,
+        );
+      }
+      if (expectedOpts.expireAfterSeconds !== actualOpts.expireAfterSeconds) {
+        differences.push(
+          `expireAfterSeconds: expected=${String(expectedOpts.expireAfterSeconds)}, actual=${String(actualOpts.expireAfterSeconds)}`,
+        );
+      }
+      if (
+        stableCanonicalJson(expectedOpts.partialFilterExpression) !==
+        stableCanonicalJson(actualOpts.partialFilterExpression)
+      ) {
+        differences.push(
+          `partialFilterExpression: expected=${stableCanonicalJson(expectedOpts.partialFilterExpression)}, actual=${stableCanonicalJson(actualOpts.partialFilterExpression)}`,
+        );
+      }
+      if (
+        expectedOpts.weights !== undefined &&
+        stableCanonicalJson(expectedOpts.weights) !== stableCanonicalJson(actualOpts.weights)
+      ) {
+        differences.push(
+          `weights: expected=${stableCanonicalJson(expectedOpts.weights)}, actual=${stableCanonicalJson(actualOpts.weights)}`,
+        );
+      }
+      if (
+        expectedOpts.default_language !== undefined &&
+        expectedOpts.default_language !== actualOpts.default_language
+      ) {
+        differences.push(
+          `default_language: expected=${String(expectedOpts.default_language)}, actual=${String(actualOpts.default_language)}`,
+        );
+      }
+      if (expectedOpts.name !== undefined && expectedOpts.name !== actualOpts.name) {
+        differences.push(
+          `name: expected=${String(expectedOpts.name)}, actual=${String(actualOpts.name)}`,
+        );
+      }
+
+      if (differences.length > 0) {
+        mismatched.push({
+          collection: entry.name,
+          indexName: String(actual.name || formatDefaultIndexName(spec, opts)),
+          key: spec,
+          differences,
+          expectedOptions: expectedOpts,
+          actualOptions: actualOpts,
+        });
+      }
+    }
+
+    nonIdActual.forEach((actual, pos) => {
+      if (!matchedActualPositions.has(pos)) {
+        unexpected.push({
+          collection: entry.name,
+          indexName: String(actual.name || 'unknown'),
+          key: (actual.key as Record<string, unknown>) || {},
+        });
+      }
+    });
   }
 
-  return { indexCounts, conflicts };
+  const migrationRequired = missing.length > 0 || mismatched.length > 0;
+  const migrationGuidance = migrationRequired
+    ? 'Missing or mismatched indexes detected. Run an explicitly authorized database migration using a scoped admin/migration account (e.g. dbAdmin on autodesk_staging); do NOT elevate the readWrite application account.'
+    : null;
+
+  return {
+    readOnly: true,
+    indexCounts,
+    missing,
+    unexpected,
+    mismatched,
+    readErrors,
+    migrationRequired,
+    migrationGuidance,
+  };
+}
+
+/**
+ * Backward-compatible alias that delegates strictly to `auditCoreIndexesReadOnly()`
+ * without mutating or creating any indexes.
+ */
+export async function verifyCoreIndexesNonDestructively(): Promise<NonDestructiveIndexAuditResult> {
+  const audit = await auditCoreIndexesReadOnly();
+  const conflicts: Array<{ collection: string; error: string }> = [
+    ...audit.readErrors,
+    ...audit.missing.map((m) => ({
+      collection: m.collection,
+      error: `Missing index ${m.indexName}: ${m.reason}`,
+    })),
+    ...audit.mismatched.map((m) => ({
+      collection: m.collection,
+      error: `Mismatched index ${m.indexName}: ${m.differences.join('; ')}`,
+    })),
+    ...audit.unexpected.map((u) => ({
+      collection: u.collection,
+      error: `Unexpected index ${u.indexName} (${JSON.stringify(u.key)})`,
+    })),
+  ];
+
+  return {
+    indexCounts: audit.indexCounts,
+    conflicts,
+    audit,
+  };
 }
 
 export async function runStagingVerification(): Promise<VerificationCheckResult[]> {
@@ -188,20 +497,49 @@ export async function runStagingVerification(): Promise<VerificationCheckResult[
       });
     }
 
-    // Non-destructive index verification across all core collections
-    const { indexCounts, conflicts } = await verifyCoreIndexesNonDestructively();
-    const hasConflicts = conflicts.length > 0;
+    // Strictly read-only index audit across all 19 core collections (safe for readWrite-only accounts)
+    const indexAudit = await auditCoreIndexesReadOnly();
+    const indexPassed =
+      indexAudit.readErrors.length === 0 &&
+      indexAudit.missing.length === 0 &&
+      indexAudit.mismatched.length === 0 &&
+      indexAudit.unexpected.length === 0;
+    const issueParts: string[] = [];
+    if (indexAudit.readErrors.length > 0) {
+      issueParts.push(
+        `readErrors=[${indexAudit.readErrors.map((e) => `${e.collection}: ${e.error}`).join('; ')}]`,
+      );
+    }
+    if (indexAudit.missing.length > 0) {
+      issueParts.push(
+        `missing=[${indexAudit.missing.map((m) => `${m.collection}.${m.indexName}`).join(', ')}]`,
+      );
+    }
+    if (indexAudit.mismatched.length > 0) {
+      issueParts.push(
+        `mismatched=[${indexAudit.mismatched.map((m) => `${m.collection}.${m.indexName} (${m.differences.join('; ')})`).join(', ')}]`,
+      );
+    }
+    if (indexAudit.unexpected.length > 0) {
+      issueParts.push(
+        `unexpected=[${indexAudit.unexpected.map((u) => `${u.collection}.${u.indexName}`).join(', ')}]`,
+      );
+    }
+    if (indexAudit.migrationGuidance) {
+      issueParts.push(indexAudit.migrationGuidance);
+    }
+
     results.push({
       area: 'MONGODB',
-      name: 'Non-Destructive Core Index Verification (19 Collections / Models)',
-      status: !hasConflicts && Object.values(indexCounts).every((n) => n >= 1) ? 'PASS' : 'FAIL',
-      details: hasConflicts
-        ? `Index option conflicts detected: ${conflicts.map((c) => `${c.collection}: ${c.error}`).join('; ')}`
-        : `Verified non-destructively across ${Object.keys(indexCounts).length} models: ${Object.entries(
-            indexCounts,
+      name: 'Read-Only Core Index Audit (19 Collections / Models)',
+      status: indexPassed ? 'PASS' : 'FAIL',
+      details: indexPassed
+        ? `Read-only audit verified across ${Object.keys(indexAudit.indexCounts).length} models (0 missing, 0 unexpected, 0 mismatched): ${Object.entries(
+            indexAudit.indexCounts,
           )
             .map(([k, v]) => `${k}=${v}`)
-            .join(', ')}`,
+            .join(', ')}`
+        : `Read-only index audit detected issues: ${issueParts.join(' | ')}`,
     });
   } catch (dbErr) {
     results.push({

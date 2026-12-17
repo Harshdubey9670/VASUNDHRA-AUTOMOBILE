@@ -211,6 +211,41 @@ export const envSchema = envBaseSchema.superRefine((data, ctx) => {
         message: 'Valid EMAIL_FROM sender address is required when EMAIL_PROVIDER is smtp',
       });
     }
+    if (data.APP_ENV === 'staging') {
+      const activeStagingUri = data.STAGING_MONGODB_URI || data.MONGODB_URI;
+      if (looksLikeProductionUri(activeStagingUri)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [data.STAGING_MONGODB_URI ? 'STAGING_MONGODB_URI' : 'MONGODB_URI'],
+          message: 'Staging environment must not connect to a production database URI.',
+        });
+      }
+      if (!isTlsSecureMongoUri(activeStagingUri)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [data.STAGING_MONGODB_URI ? 'STAGING_MONGODB_URI' : 'MONGODB_URI'],
+          message:
+            'Staging database URI must enforce TLS with valid certificate verification (mongodb+srv:// or tls=true).',
+        });
+      }
+      try {
+        const dbPath = new URL(activeStagingUri).pathname.replace(/^\/+/, '');
+        if (dbPath !== 'autodesk_staging') {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: [data.STAGING_MONGODB_URI ? 'STAGING_MONGODB_URI' : 'MONGODB_URI'],
+            message: 'Staging database name must be "autodesk_staging".',
+          });
+        }
+      } catch {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [data.STAGING_MONGODB_URI ? 'STAGING_MONGODB_URI' : 'MONGODB_URI'],
+          message: 'Staging MongoDB URI must be a valid connection URL.',
+        });
+      }
+    }
+
     if (data.NODE_ENV === 'production') {
       if (!data.SMTP_USER) {
         ctx.addIssue({
@@ -242,6 +277,41 @@ export const envSchema = envBaseSchema.superRefine((data, ctx) => {
         code: z.ZodIssueCode.custom,
         path: ['EMAIL_FROM'],
         message: 'Valid EMAIL_FROM sender address is required when EMAIL_PROVIDER is ses',
+      });
+    }
+  }
+
+  if (data.APP_ENV === 'staging') {
+    const activeStagingUri = data.STAGING_MONGODB_URI || data.MONGODB_URI;
+    if (looksLikeProductionUri(activeStagingUri)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [data.STAGING_MONGODB_URI ? 'STAGING_MONGODB_URI' : 'MONGODB_URI'],
+        message: 'Staging environment must not connect to a production database URI.',
+      });
+    }
+    if (!isTlsSecureMongoUri(activeStagingUri)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [data.STAGING_MONGODB_URI ? 'STAGING_MONGODB_URI' : 'MONGODB_URI'],
+        message:
+          'Staging database URI must enforce TLS with valid certificate verification (mongodb+srv:// or tls=true).',
+      });
+    }
+    try {
+      const dbPath = new URL(activeStagingUri).pathname.replace(/^\/+/, '');
+      if (dbPath !== 'autodesk_staging') {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [data.STAGING_MONGODB_URI ? 'STAGING_MONGODB_URI' : 'MONGODB_URI'],
+          message: 'Staging database name must be "autodesk_staging".',
+        });
+      }
+    } catch {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [data.STAGING_MONGODB_URI ? 'STAGING_MONGODB_URI' : 'MONGODB_URI'],
+        message: 'Staging MongoDB URI must be a valid connection URL.',
       });
     }
   }
@@ -292,24 +362,7 @@ export const envSchema = envBaseSchema.superRefine((data, ctx) => {
 
     const effectiveAppEnv = data.APP_ENV ?? 'production';
 
-    if (effectiveAppEnv === 'staging') {
-      const activeStagingUri = data.STAGING_MONGODB_URI || data.MONGODB_URI;
-      if (looksLikeProductionUri(activeStagingUri)) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: [data.STAGING_MONGODB_URI ? 'STAGING_MONGODB_URI' : 'MONGODB_URI'],
-          message: 'Staging environment must not connect to a production database URI.',
-        });
-      }
-      if (!isTlsSecureMongoUri(activeStagingUri)) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: [data.STAGING_MONGODB_URI ? 'STAGING_MONGODB_URI' : 'MONGODB_URI'],
-          message:
-            'Staging database URI with NODE_ENV=production must enforce TLS with valid certificate verification.',
-        });
-      }
-    } else {
+    if (effectiveAppEnv !== 'staging') {
       if (data.STAGING_MONGODB_URI && data.STAGING_MONGODB_URI === data.MONGODB_URI) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,

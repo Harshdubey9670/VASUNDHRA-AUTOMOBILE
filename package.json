@@ -13,7 +13,7 @@
   ],
   "scripts": {
     "build": "npm run build --workspace=@autodesk/shared-types && npm run build --workspace=@autodesk/validation && npm run build --workspace=@autodesk/api && npm run build --workspace=@autodesk/web",
-    "test": "npm run test --workspaces --if-present",
+    "test": "cross-env NODE_ENV=test APP_ENV=test npm run test --workspaces --if-present",
     "test:e2e": "playwright test",
     "lint": "eslint .",
     "format": "prettier --write \"**/*.{ts,tsx,js,json,md}\"",
@@ -29,6 +29,7 @@
   "devDependencies": {
     "@eslint/js": "^9.20.0",
     "@playwright/test": "^1.66.0",
+    "cross-env": "^10.1.0",
     "eslint": "^9.20.1",
     "prettier": "^3.5.0",
     "typescript": "^5.7.3",

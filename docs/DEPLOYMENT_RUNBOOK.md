@@ -26,9 +26,13 @@ Mandatory safeguards:
 1. **Cluster Topology:** M10+ (or Atlas replica-set / M0+ _verified_ multi-doc transaction-capable deployment; standalone `mongod` is rejected in `production` by `startApplication()`).
 2. **TLS:** Required (`mongodb+srv://...` or TLS-enforced URI).
 3. **Database Isolation:** Use separate database names and separate Atlas projects/clusters where possible (`autodesk_staging` vs `autodesk_prod`).
-4. **Least-Privilege Database User:** Application user granted `readWrite` strictly on the single target database (no `dbAdminAnyDatabase` or `clusterAdmin` privileges for runtime traffic).
-5. **Network Access:** Restrict Atlas IP Access List strictly to staging/production compute egress IPs or VPC peering/PrivateLink (`0.0.0.0/0` forbidden).
-6. **Health Endpoints:**
+4. **Least-Privilege Database User & Index Audit Policy:**
+   - Application runtime & `npm run verify:staging` require only `readWrite` strictly on the single target database (`autodesk_staging` or `autodesk_prod`) — never `atlasAdmin`, `dbAdminAnyDatabase`, or `clusterAdmin`.
+   - `verify:staging` executes `auditCoreIndexesReadOnly()`, which only calls read-only `collection.indexes()` and compares against Mongoose schema definitions without calling `createIndexes()`, `syncIndexes()`, or `dropIndex()`.
+   - Any missing or mismatched indexes reported by `auditCoreIndexesReadOnly()` must be applied separately using an explicitly authorized migration account (e.g., scoped `dbAdmin` on the target database), never by elevating the runtime `readWrite` user.
+5. **Test Environment Isolation:** `npm test` enforces `NODE_ENV=test` and `APP_ENV=test` via `cross-env`, `vitest.config.ts`, and `loadApiEnvironment()`, skipping `.env` in test mode so `APP_ENV=staging` in a local `.env` cannot leak into test runs.
+6. **Network Access:** Restrict Atlas IP Access List strictly to staging/production compute egress IPs or VPC peering/PrivateLink (`0.0.0.0/0` forbidden).
+7. **Health Endpoints:**
    - Liveness: `GET /health/live` → returns `200` independently of DB state.
    - Readiness: `GET /health/ready` → returns `200` only when MongoDB is connected, replica-set transactions are supported (`production`), scheduler (if enabled) is running, and email config is valid (`production`).
 
