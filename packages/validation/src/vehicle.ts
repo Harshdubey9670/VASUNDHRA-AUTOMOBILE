@@ -130,6 +130,7 @@ export const receiveVehicleUnitSchema = z.object({
     .min(4, 'Chassis number must be at least 4 characters')
     .max(50, 'Chassis number must be at most 50 characters')
     .toUpperCase(),
+  registrationNumber: z.string().trim().max(25).toUpperCase().optional().or(z.literal('')),
   engineNumber: z.string().trim().max(50).toUpperCase().optional().or(z.literal('')),
   motorNumber: z.string().trim().max(50).toUpperCase().optional().or(z.literal('')),
   batterySerialNumbers: z.array(z.string().trim().toUpperCase()).optional().default([]),
@@ -157,6 +158,7 @@ export const singleVehicleStockCreateSchema = z.object({
   supplierId: objectIdSchema,
   purchaseEntryId: objectIdSchema.optional(),
   chassisNumber: z.string().trim().min(4, 'Chassis number is required').max(50).toUpperCase(),
+  registrationNumber: z.string().trim().max(25).toUpperCase().optional().or(z.literal('')),
   engineNumber: z.string().trim().max(50).toUpperCase().optional().or(z.literal('')),
   motorNumber: z.string().trim().max(50).toUpperCase().optional().or(z.literal('')),
   batterySerialNumbers: z.array(z.string().trim().toUpperCase()).optional().default([]),

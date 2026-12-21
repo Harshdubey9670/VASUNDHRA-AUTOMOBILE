@@ -44,6 +44,7 @@ export interface ISale extends Document {
   // Payment plan & progress
   paymentPlan: PaymentPlan;
   downPaymentAmount: number;
+  financedInterestAmount: number;
   amountPaidAtSale: number;
   balanceAmount: number;
   waivedAmount: number;
@@ -114,6 +115,7 @@ const vehicleSaleSnapshotSchema = new Schema(
     fuelType: { type: String, required: true },
     colour: { type: String, required: true },
     chassisNumber: { type: String, required: true },
+    registrationNumber: { type: String, uppercase: true, trim: true },
     engineNumber: { type: String },
     motorNumber: { type: String },
     batteryDetails: {
@@ -249,6 +251,7 @@ const saleSchema = new Schema<ISale>(
       required: true,
     },
     downPaymentAmount: { type: Number, default: 0, min: 0 },
+    financedInterestAmount: { type: Number, default: 0, min: 0 },
     amountPaidAtSale: { type: Number, default: 0, min: 0 },
     balanceAmount: { type: Number, default: 0, min: 0 },
     waivedAmount: { type: Number, default: 0, min: 0 },
@@ -318,12 +321,14 @@ saleSchema.methods.toSummary = function (): SaleSummary {
       : this.vehicleSnapshot.vehicleInventoryId,
     vehicleModelName: `${this.vehicleSnapshot.brand} ${this.vehicleSnapshot.modelName}`,
     chassisNumber: this.vehicleSnapshot.chassisNumber,
+    registrationNumber: this.vehicleSnapshot.registrationNumber,
     vehicleType: this.vehicleSnapshot.vehicleType as VehicleType,
     saleType: this.saleType,
     saleStatus: this.saleStatus,
     invoiceDate: this.invoiceDate ? this.invoiceDate.toISOString() : this.createdAt.toISOString(),
     deliveryDate: this.deliveryDate ? this.deliveryDate.toISOString() : undefined,
     grandTotal: this.grandTotal,
+    financedInterestAmount: this.financedInterestAmount || 0,
     amountPaidAtSale: this.amountPaidAtSale,
     balanceAmount: this.balanceAmount,
     waivedAmount: this.waivedAmount || 0,

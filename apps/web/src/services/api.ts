@@ -31,6 +31,10 @@ import type {
   FinancialDashboardSummary,
   DailyCollectionReportItem,
   OverdueInstallmentReportItem,
+  CustomerListReportItem,
+  SalesRegisterReportItem,
+  PaymentRegisterReportItem,
+  CustomerOutstandingReportItem,
   VaultDocumentSource,
   VaultDocumentSummary,
   VaultDocumentDetail,
@@ -85,6 +89,7 @@ import type {
   FinancingPlanQueryInput,
   InstallmentQueryInput,
   PaymentQueryInput,
+  ReportQueryInput,
   VaultDocumentQuery,
   VaultDocumentReviewInput,
   SecurityAuditQueryInput,
@@ -1099,6 +1104,7 @@ export async function listSalesApi(query: Partial<SaleQueryInput> = {}): Promise
   if (query.saleType) params.append('saleType', query.saleType);
   if (query.saleStatus) params.append('saleStatus', query.saleStatus);
   if (query.paymentStatus) params.append('paymentStatus', query.paymentStatus);
+  if (query.vehicleType) params.append('vehicleType', query.vehicleType);
   if (query.customerId) params.append('customerId', query.customerId);
   if (query.vehicleInventoryId) params.append('vehicleInventoryId', query.vehicleInventoryId);
   if (query.fromDate) params.append('fromDate', query.fromDate);
@@ -1210,6 +1216,185 @@ export async function getDailyCollectionsReportApi(
 export async function getOverdueReportApi(): Promise<OverdueInstallmentReportItem[]> {
   const res = await apiFetch<OverdueInstallmentReportItem[]>('/finance/overdue-report');
   return res.data;
+}
+
+function buildFinanceReportParams(query: Partial<ReportQueryInput> = {}): string {
+  const params = new URLSearchParams();
+  if (query.search) params.append('search', query.search);
+  if (query.fromDate) params.append('fromDate', query.fromDate);
+  if (query.toDate) params.append('toDate', query.toDate);
+  if (query.vehicleType) params.append('vehicleType', query.vehicleType);
+  if (query.saleStatus) params.append('saleStatus', query.saleStatus);
+  if (query.paymentStatus) params.append('paymentStatus', query.paymentStatus);
+  if (query.paymentMethod) params.append('paymentMethod', query.paymentMethod);
+  if (query.paymentTransactionStatus)
+    params.append('paymentTransactionStatus', query.paymentTransactionStatus);
+  if (query.paymentPurpose) params.append('paymentPurpose', query.paymentPurpose);
+  if (query.accountStatus) params.append('accountStatus', query.accountStatus);
+  if (query.kycStatus) params.append('kycStatus', query.kycStatus);
+  if (query.customerType) params.append('customerType', query.customerType);
+  if (query.limit) params.append('limit', String(query.limit));
+  return params.toString() ? `?${params.toString()}` : '';
+}
+
+export async function getCustomerListReportApi(
+  query: Partial<ReportQueryInput> = {},
+): Promise<CustomerListReportItem[]> {
+  const qs = buildFinanceReportParams(query);
+  const res = await apiFetch<CustomerListReportItem[]>(`/finance/reports/customers${qs}`);
+  return res.data;
+}
+
+export async function exportCustomerListCsvApi(
+  query: Partial<ReportQueryInput> = {},
+  options?: ApiDownloadOptions,
+): Promise<void> {
+  const qs = buildFinanceReportParams({ ...query, limit: 2000 });
+  const blob = await authenticatedBlobFetch(`/finance/reports/customers/export${qs}`, {
+    timeoutMs: DEFAULT_DOWNLOAD_TIMEOUT_MS,
+    ...options,
+  });
+  triggerBrowserDownload(
+    blob,
+    `autodesk-customer-list-${new Date().toISOString().slice(0, 10)}.csv`,
+  );
+}
+
+export async function getSalesRegisterReportApi(
+  query: Partial<ReportQueryInput> = {},
+): Promise<SalesRegisterReportItem[]> {
+  const qs = buildFinanceReportParams(query);
+  const res = await apiFetch<SalesRegisterReportItem[]>(`/finance/reports/sales-register${qs}`);
+  return res.data;
+}
+
+export async function exportSalesRegisterCsvApi(
+  query: Partial<ReportQueryInput> = {},
+  options?: ApiDownloadOptions,
+): Promise<void> {
+  const qs = buildFinanceReportParams({ ...query, limit: 2000 });
+  const blob = await authenticatedBlobFetch(`/finance/reports/sales-register/export${qs}`, {
+    timeoutMs: DEFAULT_DOWNLOAD_TIMEOUT_MS,
+    ...options,
+  });
+  triggerBrowserDownload(
+    blob,
+    `autodesk-sales-register-${new Date().toISOString().slice(0, 10)}.csv`,
+  );
+}
+
+export async function getPaymentRegisterReportApi(
+  query: Partial<ReportQueryInput> = {},
+): Promise<PaymentRegisterReportItem[]> {
+  const qs = buildFinanceReportParams(query);
+  const res = await apiFetch<PaymentRegisterReportItem[]>(`/finance/reports/payment-register${qs}`);
+  return res.data;
+}
+
+export async function exportPaymentRegisterCsvApi(
+  query: Partial<ReportQueryInput> = {},
+  options?: ApiDownloadOptions,
+): Promise<void> {
+  const qs = buildFinanceReportParams({ ...query, limit: 2000 });
+  const blob = await authenticatedBlobFetch(`/finance/reports/payment-register/export${qs}`, {
+    timeoutMs: DEFAULT_DOWNLOAD_TIMEOUT_MS,
+    ...options,
+  });
+  triggerBrowserDownload(
+    blob,
+    `autodesk-payment-register-${new Date().toISOString().slice(0, 10)}.csv`,
+  );
+}
+
+export async function getCustomerOutstandingReportApi(
+  query: Partial<ReportQueryInput> = {},
+): Promise<CustomerOutstandingReportItem[]> {
+  const qs = buildFinanceReportParams(query);
+  const res = await apiFetch<CustomerOutstandingReportItem[]>(
+    `/finance/reports/customer-outstanding${qs}`,
+  );
+  return res.data;
+}
+
+export async function exportCustomerOutstandingCsvApi(
+  query: Partial<ReportQueryInput> = {},
+  options?: ApiDownloadOptions,
+): Promise<void> {
+  const qs = buildFinanceReportParams({ ...query, limit: 2000 });
+  const blob = await authenticatedBlobFetch(`/finance/reports/customer-outstanding/export${qs}`, {
+    timeoutMs: DEFAULT_DOWNLOAD_TIMEOUT_MS,
+    ...options,
+  });
+  triggerBrowserDownload(
+    blob,
+    `autodesk-customer-outstanding-${new Date().toISOString().slice(0, 10)}.csv`,
+  );
+}
+
+export async function exportDailyCollectionsCsvApi(
+  fromDate?: string,
+  toDate?: string,
+  options?: ApiDownloadOptions,
+): Promise<void> {
+  const params = new URLSearchParams();
+  if (fromDate) params.append('fromDate', fromDate);
+  if (toDate) params.append('toDate', toDate);
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const blob = await authenticatedBlobFetch(`/finance/daily-collections/export${qs}`, {
+    timeoutMs: DEFAULT_DOWNLOAD_TIMEOUT_MS,
+    ...options,
+  });
+  triggerBrowserDownload(
+    blob,
+    `autodesk-daily-collections-${new Date().toISOString().slice(0, 10)}.csv`,
+  );
+}
+
+export async function exportOverdueReportCsvApi(options?: ApiDownloadOptions): Promise<void> {
+  const blob = await authenticatedBlobFetch('/finance/overdue-report/export', {
+    timeoutMs: DEFAULT_DOWNLOAD_TIMEOUT_MS,
+    ...options,
+  });
+  triggerBrowserDownload(
+    blob,
+    `autodesk-overdue-emis-${new Date().toISOString().slice(0, 10)}.csv`,
+  );
+}
+
+export async function openPresignedDocumentUrl(
+  resolveUrl: () => Promise<string | undefined>,
+  fallbackFileName?: string,
+): Promise<void> {
+  const popup = typeof window !== 'undefined' ? window.open('', '_blank') : null;
+  if (popup) {
+    try {
+      popup.opener = null;
+    } catch {
+      // Ignore cross-origin opener assignment failure
+    }
+  }
+  try {
+    const url = await resolveUrl();
+    if (!url) {
+      if (popup && !popup.closed) popup.close();
+      return;
+    }
+    if (popup && !popup.closed) {
+      popup.location.href = url;
+      return;
+    }
+    const link = document.createElement('a');
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    if (fallbackFileName) link.download = fallbackFileName;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  } catch (err) {
+    if (popup && !popup.closed) popup.close();
+    throw err;
+  }
 }
 
 export async function triggerOverdueCheckApi(): Promise<{

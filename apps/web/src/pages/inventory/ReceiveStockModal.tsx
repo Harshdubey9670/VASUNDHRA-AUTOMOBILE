@@ -32,6 +32,7 @@ export const ReceiveStockModal: React.FC<ReceiveStockModalProps> = ({
     Array<{
       vehicleModelId: string;
       chassisNumber: string;
+      registrationNumber?: string;
       engineNumber?: string;
       motorNumber?: string;
       batterySerialNumbers: string[];
@@ -44,6 +45,7 @@ export const ReceiveStockModal: React.FC<ReceiveStockModalProps> = ({
     {
       vehicleModelId: firstItem?.vehicleModelId || '',
       chassisNumber: '',
+      registrationNumber: '',
       engineNumber: '',
       motorNumber: '',
       batterySerialNumbers: [],
@@ -65,6 +67,7 @@ export const ReceiveStockModal: React.FC<ReceiveStockModalProps> = ({
       {
         vehicleModelId: firstItem?.vehicleModelId || '',
         chassisNumber: '',
+        registrationNumber: '',
         engineNumber: '',
         motorNumber: '',
         batterySerialNumbers: [],
@@ -106,6 +109,7 @@ export const ReceiveStockModal: React.FC<ReceiveStockModalProps> = ({
         receivedVehicles: units.map((u) => ({
           vehicleModelId: u.vehicleModelId,
           chassisNumber: u.chassisNumber.trim().toUpperCase(),
+          registrationNumber: u.registrationNumber?.trim().toUpperCase() || undefined,
           engineNumber: u.engineNumber?.trim().toUpperCase() || undefined,
           motorNumber: u.motorNumber?.trim().toUpperCase() || undefined,
           batterySerialNumbers: u.batterySerialNumbers,
@@ -270,6 +274,25 @@ export const ReceiveStockModal: React.FC<ReceiveStockModalProps> = ({
                           }
                           className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-mono uppercase"
                           required
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-400 mb-1">
+                          Registration # (Optional)
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="e.g. UP44AB1234"
+                          value={unit.registrationNumber || ''}
+                          onChange={(e) =>
+                            handleUnitChange(
+                              idx,
+                              'registrationNumber',
+                              e.target.value.toUpperCase(),
+                            )
+                          }
+                          className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-mono uppercase"
                         />
                       </div>
 

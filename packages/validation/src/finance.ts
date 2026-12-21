@@ -1,5 +1,9 @@
 import { z } from 'zod';
 import { objectIdSchema } from './common.js';
+import { vehicleTypeEnum, saleStatusEnum, paymentStatusEnum } from './sales.js';
+
+const reportKycStatusEnum = z.enum(['NOT_STARTED', 'IN_PROGRESS', 'VERIFIED', 'REJECTED']);
+const reportCustomerTypeEnum = z.enum(['INDIVIDUAL', 'BUSINESS']);
 
 export const interestMethodEnum = z.enum(['ZERO_INTEREST', 'FLAT_RATE', 'REDUCING_BALANCE']);
 export const installmentFrequencyEnum = z.enum(['WEEKLY', 'BIWEEKLY', 'MONTHLY']);
@@ -195,3 +199,29 @@ export const paymentRecordSchema = z.object({
   notes: z.string().trim().optional(),
 });
 export type PaymentRecordInput = z.infer<typeof paymentRecordSchema>;
+
+export const reportAccountStatusEnum = z.enum([
+  'ALL',
+  'OVERDUE',
+  'ACTIVE_EMI',
+  'UNPAID_BALANCE',
+  'FULLY_PAID',
+]);
+
+export const reportQuerySchema = z.object({
+  search: z.string().trim().optional(),
+  fromDate: z.string().optional(),
+  toDate: z.string().optional(),
+  vehicleType: vehicleTypeEnum.optional(),
+  saleStatus: saleStatusEnum.optional(),
+  paymentStatus: paymentStatusEnum.optional(),
+  paymentMethod: paymentMethodEnum.optional(),
+  paymentTransactionStatus: paymentTransactionStatusEnum.optional(),
+  paymentPurpose: paymentPurposeEnum.optional(),
+  accountStatus: reportAccountStatusEnum.optional(),
+  kycStatus: reportKycStatusEnum.optional(),
+  customerType: reportCustomerTypeEnum.optional(),
+  limit: z.coerce.number().int().positive().max(2000).default(500),
+});
+
+export type ReportQueryInput = z.infer<typeof reportQuerySchema>;

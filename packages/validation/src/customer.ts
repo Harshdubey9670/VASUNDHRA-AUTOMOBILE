@@ -48,6 +48,7 @@ export const customerCreateSchema = z
       .optional()
       .or(z.literal('')),
     panNumber: panCardSchema.optional().or(z.literal('')),
+    notes: z.string().trim().max(1000).optional().or(z.literal('')),
     consentGiven: z.boolean().optional().default(true),
     consentPurpose: z
       .string()
@@ -132,6 +133,7 @@ export const customerUpdateSchema = z
       .optional()
       .or(z.literal('')),
     panNumber: panCardSchema.optional().or(z.literal('')),
+    notes: z.string().trim().max(1000).optional().or(z.literal('')),
     consentGiven: z.boolean().optional(),
     consentPurpose: z.string().trim().max(200).optional(),
     allowDuplicatePhone: z.boolean().optional(),

@@ -622,7 +622,16 @@ export class VaultService {
     body: VaultDocumentUploadBody,
     userId: string,
     reqMeta: RequestMeta,
+    userRole?: UserRole,
   ): Promise<VaultDocumentDetail> {
+    if (
+      userRole &&
+      body.category === 'VEHICLE_RECORD' &&
+      !hasPermission(userRole, 'vehicle-documents:upload')
+    ) {
+      throw new ForbiddenError('You do not have permission to upload vehicle documents');
+    }
+
     const maxBytes = config.STORAGE_MAX_FILE_SIZE_MB * 1024 * 1024;
     const validated = validateDocumentUpload(file, maxBytes);
 

@@ -16,6 +16,7 @@ import {
   paymentCreateSchema,
   paymentQuerySchema,
   paymentReverseSchema,
+  reportQuerySchema,
 } from '@autodesk/validation';
 
 // Common authentication guard for all finance endpoints
@@ -165,9 +166,77 @@ financeRouter.get(
 );
 
 financeRouter.get(
+  '/daily-collections/export',
+  enforcePermissions('finance:reports'),
+  FinanceController.exportDailyCollectionsCsv,
+);
+
+financeRouter.get(
   '/overdue-report',
   enforcePermissions('finance:reports'),
   FinanceController.getOverdueReport,
+);
+
+financeRouter.get(
+  '/overdue-report/export',
+  enforcePermissions('finance:reports'),
+  FinanceController.exportOverdueReportCsv,
+);
+
+financeRouter.get(
+  '/reports/customers',
+  enforcePermissions('finance:reports', 'customers:read'),
+  validateRequest({ query: reportQuerySchema }),
+  FinanceController.getCustomerListReport,
+);
+
+financeRouter.get(
+  '/reports/customers/export',
+  enforcePermissions('finance:reports', 'customers:read'),
+  validateRequest({ query: reportQuerySchema }),
+  FinanceController.exportCustomerListCsv,
+);
+
+financeRouter.get(
+  '/reports/sales-register',
+  enforcePermissions('finance:reports', 'sales:read'),
+  validateRequest({ query: reportQuerySchema }),
+  FinanceController.getSalesRegisterReport,
+);
+
+financeRouter.get(
+  '/reports/sales-register/export',
+  enforcePermissions('finance:reports', 'sales:read'),
+  validateRequest({ query: reportQuerySchema }),
+  FinanceController.exportSalesRegisterCsv,
+);
+
+financeRouter.get(
+  '/reports/payment-register',
+  enforcePermissions('finance:reports', 'payments:read'),
+  validateRequest({ query: reportQuerySchema }),
+  FinanceController.getPaymentRegisterReport,
+);
+
+financeRouter.get(
+  '/reports/payment-register/export',
+  enforcePermissions('finance:reports', 'payments:read'),
+  validateRequest({ query: reportQuerySchema }),
+  FinanceController.exportPaymentRegisterCsv,
+);
+
+financeRouter.get(
+  '/reports/customer-outstanding',
+  enforcePermissions('finance:reports', 'customers:read'),
+  validateRequest({ query: reportQuerySchema }),
+  FinanceController.getCustomerOutstandingReport,
+);
+
+financeRouter.get(
+  '/reports/customer-outstanding/export',
+  enforcePermissions('finance:reports', 'customers:read'),
+  validateRequest({ query: reportQuerySchema }),
+  FinanceController.exportCustomerOutstandingCsv,
 );
 
 financeRouter.post(

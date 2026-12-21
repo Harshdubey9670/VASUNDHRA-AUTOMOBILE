@@ -3,9 +3,9 @@ import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { LoadingSpinner } from '../../components/ui/LoadingSpinner';
-import { getOverdueReportApi } from '../../services/api';
+import { getOverdueReportApi, exportOverdueReportCsvApi } from '../../services/api';
 import type { OverdueInstallmentReportItem } from '@autodesk/shared-types';
-import { ArrowLeft, AlertTriangle, Phone, IndianRupee, Eye } from 'lucide-react';
+import { ArrowLeft, AlertTriangle, Phone, IndianRupee, Eye, Download } from 'lucide-react';
 import { CollectPaymentModal } from './CollectPaymentModal';
 
 interface OverdueInstallmentsPageProps {
@@ -59,13 +59,24 @@ export const OverdueInstallmentsPage: React.FC<OverdueInstallmentsPageProps> = (
           </div>
         </div>
 
-        <div className="px-4 py-2 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800">
-          <span className="text-xs text-red-600 dark:text-red-400 font-semibold block">
-            Total Overdue Receivable
-          </span>
-          <span className="text-lg font-bold text-red-700 dark:text-red-300">
-            ₹{totalOverdueSum.toLocaleString('en-IN')} ({items.length} EMIs)
-          </span>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => exportOverdueReportCsvApi().catch(() => {})}
+            disabled={items.length === 0}
+          >
+            <Download className="w-4 h-4 mr-1.5" />
+            Export CSV
+          </Button>
+          <div className="px-4 py-2 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800">
+            <span className="text-xs text-red-600 dark:text-red-400 font-semibold block">
+              Total Overdue Receivable
+            </span>
+            <span className="text-lg font-bold text-red-700 dark:text-red-300">
+              ₹{totalOverdueSum.toLocaleString('en-IN')} ({items.length} EMIs)
+            </span>
+          </div>
         </div>
       </div>
 

@@ -132,7 +132,6 @@ vehicleDocumentSchema.methods.toSummary = function (downloadUrl?: string): Vehic
     vehicleInventoryId: this.vehicleInventoryId.toString(),
     documentType: this.documentType,
     originalFileName: this.originalFileName,
-    storageKey: this.storageKey,
     mimeType: this.mimeType,
     fileSize: this.fileSize,
     checksum: this.checksum,

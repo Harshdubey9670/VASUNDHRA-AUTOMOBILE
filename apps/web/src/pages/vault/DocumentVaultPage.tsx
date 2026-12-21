@@ -37,6 +37,7 @@ import {
   listInventoryVehiclesApi,
   listSalesApi,
   listVaultDocumentsApi,
+  openPresignedDocumentUrl,
   restoreVaultDocumentApi,
   reviewVaultDocumentApi,
   uploadVaultDocumentApi,
@@ -335,10 +336,14 @@ export const DocumentVaultPage: React.FC = () => {
     setDownloadingId(doc.id);
     setErrorMessage(null);
     try {
-      const res = await downloadVaultDocumentApi(doc.id, doc.source);
-      window.open(res.downloadUrl, '_blank', 'noopener,noreferrer');
+      let expiresInSeconds = 900;
+      await openPresignedDocumentUrl(async () => {
+        const res = await downloadVaultDocumentApi(doc.id, doc.source);
+        expiresInSeconds = res.expiresInSeconds;
+        return res.downloadUrl;
+      }, doc.originalFileName);
       setSuccessMessage(
-        `Authorized presigned link generated for ${doc.documentCode} (expires in ${res.expiresInSeconds}s).`,
+        `Authorized presigned link generated for ${doc.documentCode} (expires in ${expiresInSeconds}s).`,
       );
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : 'Download authorization failed');

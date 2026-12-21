@@ -34,14 +34,19 @@ export const EditCustomerModal: React.FC<EditCustomerModalProps> = ({
   const [houseOrVillage, setHouseOrVillage] = useState('');
   const [locality, setLocality] = useState('');
   const [street, setStreet] = useState('');
+  const [city, setCity] = useState('Sultanpur');
+  const [district, setDistrict] = useState('Sultanpur');
+  const [state, setState] = useState('Uttar Pradesh');
   const [pincode, setPincode] = useState('228001');
 
   const [aadhaarLastFour, setAadhaarLastFour] = useState('');
   const [panNumber, setPanNumber] = useState('');
+  const [notes, setNotes] = useState('');
   const [allowDuplicatePhone, setAllowDuplicatePhone] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [isDuplicatePhoneError, setIsDuplicatePhoneError] = useState(false);
 
   useEffect(() => {
     if (customer) {
@@ -59,11 +64,16 @@ export const EditCustomerModal: React.FC<EditCustomerModalProps> = ({
       setHouseOrVillage(customer.address?.houseOrVillage || '');
       setLocality(customer.address?.locality || '');
       setStreet(customer.address?.street || '');
+      setCity(customer.address?.city || 'Sultanpur');
+      setDistrict(customer.address?.district || 'Sultanpur');
+      setState(customer.address?.state || 'Uttar Pradesh');
       setPincode(customer.address?.pincode || '228001');
 
       setAadhaarLastFour(detail.aadhaarLastFour || '');
       setPanNumber('');
+      setNotes(detail.notes || '');
       setAllowDuplicatePhone(false);
+      setIsDuplicatePhoneError(false);
       setError(null);
     }
   }, [customer]);
@@ -107,17 +117,25 @@ export const EditCustomerModal: React.FC<EditCustomerModalProps> = ({
           houseOrVillage: houseOrVillage.trim() || undefined,
           locality: locality.trim() || undefined,
           street: street.trim() || undefined,
+          city: city.trim() || undefined,
+          district: district.trim() || undefined,
+          state: state.trim() || undefined,
           pincode: pincode.trim(),
         },
         aadhaarLastFour: aadhaarLastFour.trim() || undefined,
         panNumber: panNumber.trim().toUpperCase() || undefined,
+        notes: notes.trim() || undefined,
         allowDuplicatePhone,
       };
 
       const result = await updateCustomerApi(customer.id, payload);
       onSuccess(result);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Failed to update customer details.');
+      const msg = err instanceof Error ? err.message : 'Failed to update customer details.';
+      setError(msg);
+      if (msg.includes('already exists') || msg.includes('allowDuplicatePhone')) {
+        setIsDuplicatePhoneError(true);
+      }
     } finally {
       setLoading(false);
     }
@@ -134,7 +152,24 @@ export const EditCustomerModal: React.FC<EditCustomerModalProps> = ({
       <form onSubmit={handleSubmit} className="space-y-6">
         {error && (
           <Alert variant="error" title="Update Error">
-            {error}
+            <div>{error}</div>
+            {isDuplicatePhoneError && (
+              <div className="mt-2 flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  id="editAllowDuplicateCheckbox"
+                  checked={allowDuplicatePhone}
+                  onChange={(e) => setAllowDuplicatePhone(e.target.checked)}
+                  className="rounded border-rose-300 text-brand-600 focus:ring-brand-500"
+                />
+                <label
+                  htmlFor="editAllowDuplicateCheckbox"
+                  className="text-xs font-medium cursor-pointer"
+                >
+                  Confirm shared family/business phone number &amp; retry update
+                </label>
+              </div>
+            )}
           </Alert>
         )}
 
@@ -210,13 +245,19 @@ export const EditCustomerModal: React.FC<EditCustomerModalProps> = ({
           />
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+          <Input label="City / Town" value={city} onChange={(e) => setCity(e.target.value)} />
+          <Input label="District" value={district} onChange={(e) => setDistrict(e.target.value)} />
+          <Input label="State" value={state} onChange={(e) => setState(e.target.value)} />
           <Input
             label="PIN Code *"
             value={pincode}
             onChange={(e) => setPincode(e.target.value)}
             required
           />
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <Input
             label="Aadhaar Last 4"
             maxLength={4}
@@ -229,6 +270,23 @@ export const EditCustomerModal: React.FC<EditCustomerModalProps> = ({
             maxLength={10}
             value={panNumber}
             onChange={(e) => setPanNumber(e.target.value.toUpperCase())}
+          />
+        </div>
+
+        <div>
+          <label
+            htmlFor="customer-notes-edit"
+            className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1"
+          >
+            Notes / Relevant Information
+          </label>
+          <textarea
+            id="customer-notes-edit"
+            rows={2}
+            maxLength={1000}
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500 text-slate-900 dark:text-slate-100"
           />
         </div>
 

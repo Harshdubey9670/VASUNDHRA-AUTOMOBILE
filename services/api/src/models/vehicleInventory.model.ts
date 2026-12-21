@@ -15,6 +15,7 @@ export interface IVehicleInventory extends Document {
   supplierId: mongoose.Types.ObjectId;
   purchaseEntryId?: mongoose.Types.ObjectId;
   chassisNumber: string;
+  registrationNumber?: string;
   engineNumber?: string;
   motorNumber?: string;
   batterySerialNumbers: string[];
@@ -74,6 +75,11 @@ const vehicleInventorySchema = new Schema<IVehicleInventory>(
       uppercase: true,
       trim: true,
       index: true,
+    },
+    registrationNumber: {
+      type: String,
+      uppercase: true,
+      trim: true,
     },
     engineNumber: {
       type: String,
@@ -171,6 +177,14 @@ vehicleInventorySchema.index(
   },
 );
 
+vehicleInventorySchema.index(
+  { registrationNumber: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { registrationNumber: { $type: 'string', $gt: '' } },
+  },
+);
+
 vehicleInventorySchema.index({ currentStatus: 1, stockLocation: 1 });
 vehicleInventorySchema.index({ createdAt: -1 });
 
@@ -216,6 +230,7 @@ vehicleInventorySchema.methods.toSummary = function (): VehicleInventorySummary 
     supplier: supplierObj,
     purchaseEntryId: this.purchaseEntryId ? this.purchaseEntryId.toString() : undefined,
     chassisNumber: this.chassisNumber,
+    registrationNumber: this.registrationNumber,
     engineNumber: this.engineNumber,
     motorNumber: this.motorNumber,
     batterySerialNumbers: this.batterySerialNumbers || [],

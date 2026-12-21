@@ -40,6 +40,7 @@ export interface VehicleSaleSnapshot {
   fuelType: FuelType;
   colour: string;
   chassisNumber: string;
+  registrationNumber?: string;
   engineNumber?: string;
   motorNumber?: string;
   batteryDetails?: {
@@ -95,12 +96,14 @@ export interface SaleSummary {
   vehicleInventoryId: string;
   vehicleModelName: string;
   chassisNumber: string;
+  registrationNumber?: string;
   vehicleType: VehicleType;
   saleType: SaleType;
   saleStatus: SaleStatus;
   invoiceDate: string;
   deliveryDate?: string;
   grandTotal: number;
+  financedInterestAmount?: number;
   amountPaidAtSale: number;
   balanceAmount: number;
   waivedAmount?: number;

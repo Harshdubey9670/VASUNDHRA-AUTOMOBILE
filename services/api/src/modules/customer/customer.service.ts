@@ -11,10 +11,19 @@ import type {
   CustomerDetail,
   CustomerDocumentSummary,
   CustomerDocumentType,
+  CustomerFinancialSummary,
   CustomerSummary,
+  CustomerVehicleDocumentEntry,
 } from '@autodesk/shared-types';
 import { Customer, type ICustomer } from '../../models/customer.model.js';
 import { CustomerDocument } from '../../models/customerDocument.model.js';
+import { VaultDocument } from '../../models/vaultDocument.model.js';
+import { VehicleDocument } from '../../models/vehicleDocument.model.js';
+import { VehicleInventory } from '../../models/vehicleInventory.model.js';
+import { Sale } from '../../models/sale.model.js';
+import { InstallmentPlan } from '../../models/installmentPlan.model.js';
+import { Installment } from '../../models/installment.model.js';
+import { round2 } from '../finance/installment.service.js';
 import { storageService } from '../../storage/s3Storage.js';
 import { AuditService } from '../../services/audit.service.js';
 import { config } from '../../config/env.js';
@@ -105,6 +114,7 @@ export class CustomerService {
       kycStatus: 'NOT_STARTED',
       aadhaarLastFour: input.aadhaarLastFour || undefined,
       panNumberMasked: maskedPan,
+      notes: input.notes?.trim() || undefined,
       consentRecordedAt: input.consentGiven ? new Date() : undefined,
       consentPurpose: input.consentPurpose,
       createdBy: new mongoose.Types.ObjectId(userId),
@@ -155,12 +165,30 @@ export class CustomerService {
     }
 
     if (query.search && query.search.trim().length > 0) {
-      const searchRegex = new RegExp(query.search.trim(), 'i');
+      const escaped = query.search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const searchRegex = new RegExp(escaped, 'i');
+
+      // Also match customers via their sales/vehicles (saleCode, invoiceNumber, chassis, registration #)
+      const matchingSales = await Sale.find({
+        $or: [
+          { saleCode: searchRegex },
+          { invoiceNumber: searchRegex },
+          { 'vehicleSnapshot.chassisNumber': searchRegex },
+          { 'vehicleSnapshot.registrationNumber': searchRegex },
+        ],
+      })
+        .select('customerId')
+        .lean();
+
+      const matchingCustomerIds = matchingSales.map((s) => s.customerId);
+
       filter.$or = [
         { fullName: searchRegex },
         { customerCode: searchRegex },
         { primaryPhone: searchRegex },
+        { alternatePhone: searchRegex },
         { 'address.locality': searchRegex },
+        ...(matchingCustomerIds.length > 0 ? [{ _id: { $in: matchingCustomerIds } }] : []),
       ];
     }
 
@@ -211,7 +239,153 @@ export class CustomerService {
 
     const docSummaries = documents.map((doc) => doc.toSummary());
 
-    return customer.toDetail(docSummaries);
+    // Fetch customer's sales, EMI plans, installments, linked Vault docs & purchased Vehicle docs
+    const [sales, plans, installments] = await Promise.all([
+      Sale.find({ customerId: customer._id })
+        .select(
+          '_id saleCode vehicleInventoryId saleStatus grandTotal financedInterestAmount downPaymentAmount amountPaidAtSale waivedAmount balanceAmount',
+        )
+        .lean(),
+      InstallmentPlan.find({
+        customerId: customer._id,
+        planStatus: { $nin: ['DRAFT', 'CANCELLED'] },
+      })
+        .select(
+          '_id principalAmount totalInterestAmount totalPayableAmount amountCollected outstandingAmount planStatus',
+        )
+        .lean(),
+      Installment.find({ customerId: customer._id })
+        .sort({ dueDate: 1, installmentNumber: 1 })
+        .select('installmentPlanId dueDate remainingAmount installmentStatus')
+        .lean(),
+    ]);
+
+    const saleIds = sales.map((s) => s._id);
+    const vehicleIds = Array.from(
+      new Set(sales.map((s) => s.vehicleInventoryId?.toString()).filter(Boolean)),
+    ).map((id) => new mongoose.Types.ObjectId(id));
+
+    const vaultOrFilters: Array<Record<string, unknown>> = [{ customerId: customer._id }];
+    if (saleIds.length > 0) vaultOrFilters.push({ saleId: { $in: saleIds } });
+    if (vehicleIds.length > 0) vaultOrFilters.push({ vehicleInventoryId: { $in: vehicleIds } });
+
+    const [vaultDocs, vehicleDocs, vehicleInfos] = await Promise.all([
+      VaultDocument.find({
+        isArchived: { $ne: true },
+        $or: vaultOrFilters,
+      })
+        .populate('customerId', 'customerCode fullName primaryPhone')
+        .populate('vehicleInventoryId', 'vehicleCode chassisNumber')
+        .populate('saleId', 'saleCode invoiceNumber')
+        .populate('uploadedBy', 'name')
+        .populate('reviewedBy', 'name')
+        .sort({ uploadedAt: -1 }),
+      vehicleIds.length > 0
+        ? VehicleDocument.find({
+            vehicleInventoryId: { $in: vehicleIds },
+            isArchived: { $ne: true },
+          })
+            .populate('uploadedBy', 'name')
+            .sort({ createdAt: -1 })
+        : Promise.resolve([]),
+      vehicleIds.length > 0
+        ? VehicleInventory.find({ _id: { $in: vehicleIds } })
+            .select('_id vehicleCode chassisNumber registrationNumber')
+            .lean()
+        : Promise.resolve([]),
+    ]);
+
+    const vehicleInfoMap = new Map(
+      vehicleInfos.map((v) => [
+        v._id.toString(),
+        {
+          vehicleCode: v.vehicleCode,
+          chassisNumber: v.chassisNumber,
+          registrationNumber: v.registrationNumber,
+        },
+      ]),
+    );
+
+    const vehicleDocumentEntries: CustomerVehicleDocumentEntry[] = vehicleDocs.map((vd) => {
+      const summary = vd.toSummary();
+      const vInfo = vehicleInfoMap.get(summary.vehicleInventoryId);
+      return {
+        ...summary,
+        vehicleCode: vInfo?.vehicleCode,
+        chassisNumber: vInfo?.chassisNumber,
+        registrationNumber: vInfo?.registrationNumber,
+      };
+    });
+
+    const activeSales = sales.filter((s) => s.saleStatus !== 'CANCELLED');
+    const confirmedSales = sales.filter((s) => s.saleStatus === 'CONFIRMED');
+    const activePlanIdsSet = new Set(plans.map((p) => p._id.toString()));
+    const activeInstallments = installments.filter((ins) =>
+      activePlanIdsSet.has(ins.installmentPlanId.toString()),
+    );
+
+    const now = new Date();
+    let installmentsPaidCount = 0;
+    let installmentsPendingCount = 0;
+    let installmentsOverdueCount = 0;
+    let nextEmiDueDate: string | undefined;
+    let nextEmiAmount: number | undefined;
+
+    for (const ins of activeInstallments) {
+      if (ins.installmentStatus === 'PAID' || ins.installmentStatus === 'WAIVED') {
+        installmentsPaidCount += 1;
+      } else if (ins.remainingAmount > 0) {
+        const isOverdue =
+          ins.installmentStatus === 'OVERDUE' || new Date(ins.dueDate).getTime() < now.getTime();
+        if (isOverdue) {
+          installmentsOverdueCount += 1;
+        } else {
+          installmentsPendingCount += 1;
+        }
+        if (!nextEmiDueDate) {
+          nextEmiDueDate = new Date(ins.dueDate).toISOString();
+          nextEmiAmount = ins.remainingAmount;
+        }
+      }
+    }
+
+    const financialSummary: CustomerFinancialSummary = {
+      totalVehiclesPurchased: confirmedSales.length,
+      totalSalesCount: activeSales.length,
+      confirmedSalesCount: confirmedSales.length,
+      totalSaleAmount: round2(activeSales.reduce((acc, s) => acc + (s.grandTotal || 0), 0)),
+      totalDownPayment: round2(activeSales.reduce((acc, s) => acc + (s.downPaymentAmount || 0), 0)),
+      totalFinancedPrincipal: round2(plans.reduce((acc, p) => acc + (p.principalAmount || 0), 0)),
+      totalInterestAmount: round2(plans.reduce((acc, p) => acc + (p.totalInterestAmount || 0), 0)),
+      totalPayableAmount: round2(
+        activeSales.reduce(
+          (acc, s) => acc + (s.grandTotal || 0) + (s.financedInterestAmount || 0),
+          0,
+        ),
+      ),
+      totalCashPaid: round2(activeSales.reduce((acc, s) => acc + (s.amountPaidAtSale || 0), 0)),
+      totalWaivedAmount: round2(activeSales.reduce((acc, s) => acc + (s.waivedAmount || 0), 0)),
+      totalOutstandingBalance: round2(
+        activeSales.reduce((acc, s) => acc + (s.balanceAmount || 0), 0),
+      ),
+      activeEmiPlansCount: plans.filter(
+        (p) => p.planStatus === 'ACTIVE' || p.planStatus === 'OVERDUE',
+      ).length,
+      installmentsTotalCount: activeInstallments.length,
+      installmentsPaidCount,
+      installmentsPendingCount,
+      installmentsOverdueCount,
+      nextEmiDueDate,
+      nextEmiAmount,
+    };
+
+    const detail = customer.toDetail(docSummaries);
+    return {
+      ...detail,
+      vaultDocuments: vaultDocs.map((vd) => vd.toSummary()),
+      vehicleDocuments: vehicleDocumentEntries,
+      financialSummary,
+    };
   }
 
   /**
@@ -273,6 +447,10 @@ export class CustomerService {
 
     if (input.panNumber !== undefined) {
       customer.panNumberMasked = input.panNumber ? maskPan(input.panNumber) : undefined;
+    }
+
+    if (input.notes !== undefined) {
+      customer.notes = input.notes.trim() || undefined;
     }
 
     if (input.consentGiven !== undefined && input.consentGiven) {

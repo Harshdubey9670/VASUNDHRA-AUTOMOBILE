@@ -9,6 +9,9 @@ import {
   archiveCustomerApi,
   downloadCustomerDocumentApi,
   deleteCustomerDocumentApi,
+  downloadVaultDocumentApi,
+  downloadVehicleDocumentApi,
+  openPresignedDocumentUrl,
   listSalesApi,
   listFinancingPlansApi,
   listPaymentsApi,
@@ -22,6 +25,7 @@ import type {
   SaleSummary,
   InstallmentPlanSummary,
   PaymentSummary,
+  VaultDocumentSource,
 } from '@autodesk/shared-types';
 import { useAuth } from '../../context/AuthContext';
 import { EditCustomerModal } from './EditCustomerModal';
@@ -88,9 +92,9 @@ export const CustomerDetailPage: React.FC<CustomerDetailPageProps> = ({
       setError(null);
       const [data, salesRes, plansRes, paymentsRes] = await Promise.all([
         getCustomerApi(customerId),
-        listSalesApi({ customerId, limit: 25 }).catch(() => ({ sales: [] })),
-        listFinancingPlansApi({ customerId, limit: 25 }).catch(() => ({ plans: [] })),
-        listPaymentsApi({ customerId, limit: 25 }).catch(() => ({ payments: [] })),
+        listSalesApi({ customerId, limit: 100 }).catch(() => ({ sales: [] })),
+        listFinancingPlansApi({ customerId, limit: 100 }).catch(() => ({ plans: [] })),
+        listPaymentsApi({ customerId, limit: 100 }).catch(() => ({ payments: [] })),
       ]);
       if (signal?.aborted) return;
       setCustomer(data);
@@ -115,10 +119,40 @@ export const CustomerDetailPage: React.FC<CustomerDetailPageProps> = ({
 
   const handleDownloadDoc = async (docId: string, fileName: string) => {
     try {
-      const res = await downloadCustomerDocumentApi(customerId, docId);
-      if (res.downloadUrl) {
-        window.open(res.downloadUrl, '_blank', 'noopener,noreferrer');
-      }
+      await openPresignedDocumentUrl(async () => {
+        const res = await downloadCustomerDocumentApi(customerId, docId);
+        return res.downloadUrl;
+      }, fileName);
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error ? err.message : `Failed to generate download URL for ${fileName}`,
+      );
+    }
+  };
+
+  const handleDownloadVaultDoc = async (
+    docId: string,
+    source: VaultDocumentSource | undefined,
+    fileName: string,
+  ) => {
+    try {
+      await openPresignedDocumentUrl(async () => {
+        const res = await downloadVaultDocumentApi(docId, source);
+        return res.downloadUrl;
+      }, fileName);
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error ? err.message : `Failed to generate download URL for ${fileName}`,
+      );
+    }
+  };
+
+  const handleDownloadVehicleDoc = async (vehicleId: string, docId: string, fileName: string) => {
+    try {
+      await openPresignedDocumentUrl(async () => {
+        const res = await downloadVehicleDocumentApi(vehicleId, docId);
+        return res.downloadUrl;
+      }, fileName);
     } catch (err: unknown) {
       setError(
         err instanceof Error ? err.message : `Failed to generate download URL for ${fileName}`,
@@ -284,6 +318,91 @@ export const CustomerDetailPage: React.FC<CustomerDetailPageProps> = ({
         <Alert variant="error" onClose={() => setError(null)}>
           {error}
         </Alert>
+      )}
+
+      {/* Buyer Financial & EMI Portfolio Summary */}
+      {customer.financialSummary && (
+        <div className="grid grid-cols-2 lg:grid-cols-6 gap-3">
+          <Card className="p-3.5 border-l-4 border-l-slate-400">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              Total Purchase + Int.
+            </div>
+            <div className="text-lg font-bold text-slate-900 dark:text-slate-100 mt-1">
+              ₹{customer.financialSummary.totalPayableAmount.toLocaleString('en-IN')}
+            </div>
+            <div className="text-[11px] text-slate-500">
+              Sale: ₹{customer.financialSummary.totalSaleAmount.toLocaleString('en-IN')} (
+              {customer.financialSummary.totalVehiclesPurchased} sold)
+            </div>
+          </Card>
+
+          <Card className="p-3.5 border-l-4 border-l-emerald-500">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              Total Paid
+            </div>
+            <div className="text-lg font-bold text-emerald-700 dark:text-emerald-400 mt-1">
+              ₹{customer.financialSummary.totalCashPaid.toLocaleString('en-IN')}
+            </div>
+            <div className="text-[11px] text-slate-500">
+              Down Pmt: ₹{customer.financialSummary.totalDownPayment.toLocaleString('en-IN')}
+            </div>
+          </Card>
+
+          <Card className="p-3.5 border-l-4 border-l-amber-500">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              Total Outstanding
+            </div>
+            <div className="text-lg font-bold text-amber-700 dark:text-amber-400 mt-1">
+              ₹{customer.financialSummary.totalOutstandingBalance.toLocaleString('en-IN')}
+            </div>
+            <div className="text-[11px] text-slate-500">
+              Waived: ₹{customer.financialSummary.totalWaivedAmount.toLocaleString('en-IN')}
+            </div>
+          </Card>
+
+          <Card className="p-3.5 border-l-4 border-l-sky-500">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              EMIs Paid
+            </div>
+            <div className="text-lg font-bold text-slate-900 dark:text-slate-100 mt-1">
+              {customer.financialSummary.installmentsPaidCount} /{' '}
+              {customer.financialSummary.installmentsTotalCount}
+            </div>
+            <div className="text-[11px] text-slate-500">
+              {customer.financialSummary.activeEmiPlansCount} active plan(s)
+            </div>
+          </Card>
+
+          <Card className="p-3.5 border-l-4 border-l-rose-500">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              Pending / Overdue
+            </div>
+            <div className="text-lg font-bold text-slate-900 dark:text-slate-100 mt-1">
+              {customer.financialSummary.installmentsPendingCount} Pending
+            </div>
+            <div
+              className={`text-[11px] font-medium ${customer.financialSummary.installmentsOverdueCount > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-500'}`}
+            >
+              {customer.financialSummary.installmentsOverdueCount} Overdue
+            </div>
+          </Card>
+
+          <Card className="p-3.5 border-l-4 border-l-indigo-500">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              Next EMI Due
+            </div>
+            <div className="text-base font-bold text-indigo-700 dark:text-indigo-400 mt-1">
+              {customer.financialSummary.nextEmiAmount !== undefined
+                ? `₹${customer.financialSummary.nextEmiAmount.toLocaleString('en-IN')}`
+                : 'No Due'}
+            </div>
+            <div className="text-[11px] text-slate-500">
+              {customer.financialSummary.nextEmiDueDate
+                ? new Date(customer.financialSummary.nextEmiDueDate).toLocaleDateString('en-IN')
+                : 'All clear'}
+            </div>
+          </Card>
+        </div>
       )}
 
       {/* Profile Overview Cards */}
@@ -460,6 +579,13 @@ export const CustomerDetailPage: React.FC<CustomerDetailPageProps> = ({
               </div>
             </div>
           </div>
+
+          {customer.notes && (
+            <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 text-xs">
+              <span className="text-slate-500 font-semibold uppercase tracking-wider">Notes: </span>
+              <span className="text-slate-700 dark:text-slate-300">{customer.notes}</span>
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -574,6 +700,124 @@ export const CustomerDetailPage: React.FC<CustomerDetailPageProps> = ({
                 <UploadCloud className="w-3.5 h-3.5 mr-1.5" />
                 Upload First Document
               </Button>
+            </div>
+          )}
+
+          {/* Linked Dealership Vault Documents */}
+          {customer.vaultDocuments && customer.vaultDocuments.length > 0 && (
+            <div className="mt-6 pt-5 border-t border-slate-200 dark:border-slate-800">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">
+                Linked Dealership Vault Documents ({customer.vaultDocuments.length})
+              </h4>
+              <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-lg">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-500 uppercase border-b border-slate-200 dark:border-slate-800">
+                    <tr>
+                      <th className="px-3 py-2">Category</th>
+                      <th className="px-3 py-2">Title / File</th>
+                      <th className="px-3 py-2">Linked Entity</th>
+                      <th className="px-3 py-2">Uploaded</th>
+                      <th className="px-3 py-2 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                    {customer.vaultDocuments.map((vdoc) => (
+                      <tr key={`${vdoc.source}-${vdoc.id}`}>
+                        <td className="px-3 py-2 font-medium">
+                          {vdoc.category.replace(/_/g, ' ')}
+                        </td>
+                        <td className="px-3 py-2">
+                          <div className="font-medium text-slate-800 dark:text-slate-200">
+                            {vdoc.documentCode}
+                          </div>
+                          <div className="text-[11px] font-mono text-slate-400">
+                            {vdoc.originalFileName}
+                          </div>
+                        </td>
+                        <td className="px-3 py-2 text-slate-500">
+                          {vdoc.linkedSale?.saleCode ||
+                            vdoc.linkedVehicle?.chassisNumber ||
+                            customer.customerCode}
+                        </td>
+                        <td className="px-3 py-2 text-slate-500">
+                          {new Date(vdoc.uploadedAt).toLocaleDateString('en-IN')}
+                        </td>
+                        <td className="px-3 py-2 text-right">
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() =>
+                              handleDownloadVaultDoc(vdoc.id, vdoc.source, vdoc.originalFileName)
+                            }
+                          >
+                            <Download className="w-3.5 h-3.5 mr-1" />
+                            View
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* Purchased Vehicle Documents */}
+          {customer.vehicleDocuments && customer.vehicleDocuments.length > 0 && (
+            <div className="mt-6 pt-5 border-t border-slate-200 dark:border-slate-800">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">
+                Purchased Vehicle Documents ({customer.vehicleDocuments.length})
+              </h4>
+              <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-lg">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-500 uppercase border-b border-slate-200 dark:border-slate-800">
+                    <tr>
+                      <th className="px-3 py-2">Document Type</th>
+                      <th className="px-3 py-2">Vehicle</th>
+                      <th className="px-3 py-2">File</th>
+                      <th className="px-3 py-2">Uploaded</th>
+                      <th className="px-3 py-2 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                    {customer.vehicleDocuments.map((vehDoc) => (
+                      <tr key={vehDoc.id}>
+                        <td className="px-3 py-2 font-medium">
+                          {vehDoc.documentType.replace(/_/g, ' ')}
+                        </td>
+                        <td className="px-3 py-2 font-mono text-slate-600 dark:text-slate-300">
+                          {vehDoc.registrationNumber ||
+                            vehDoc.chassisNumber ||
+                            vehDoc.vehicleCode ||
+                            'Vehicle'}
+                        </td>
+                        <td className="px-3 py-2 font-mono text-slate-500">
+                          {vehDoc.originalFileName}
+                        </td>
+                        <td className="px-3 py-2 text-slate-500">
+                          {new Date(vehDoc.uploadedAt).toLocaleDateString('en-IN')}
+                        </td>
+                        <td className="px-3 py-2 text-right">
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() =>
+                              handleDownloadVehicleDoc(
+                                vehDoc.vehicleInventoryId,
+                                vehDoc.id,
+                                vehDoc.originalFileName,
+                              )
+                            }
+                          >
+                            <Download className="w-3.5 h-3.5 mr-1" />
+                            View
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
         </CardContent>

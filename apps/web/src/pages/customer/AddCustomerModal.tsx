@@ -32,13 +32,14 @@ export const AddCustomerModal: React.FC<AddCustomerModalProps> = ({
   const [houseOrVillage, setHouseOrVillage] = useState('');
   const [locality, setLocality] = useState('');
   const [street, setStreet] = useState('');
-  const [city] = useState('Sultanpur');
-  const [district] = useState('Sultanpur');
-  const [state] = useState('Uttar Pradesh');
+  const [city, setCity] = useState('Sultanpur');
+  const [district, setDistrict] = useState('Sultanpur');
+  const [state, setState] = useState('Uttar Pradesh');
   const [pincode, setPincode] = useState('228001');
 
   const [aadhaarLastFour, setAadhaarLastFour] = useState('');
   const [panNumber, setPanNumber] = useState('');
+  const [notes, setNotes] = useState('');
   const [consentGiven, setConsentGiven] = useState(true);
   const [allowDuplicatePhone, setAllowDuplicatePhone] = useState(false);
 
@@ -59,9 +60,13 @@ export const AddCustomerModal: React.FC<AddCustomerModalProps> = ({
     setHouseOrVillage('');
     setLocality('');
     setStreet('');
+    setCity('Sultanpur');
+    setDistrict('Sultanpur');
+    setState('Uttar Pradesh');
     setPincode('228001');
     setAadhaarLastFour('');
     setPanNumber('');
+    setNotes('');
     setConsentGiven(true);
     setAllowDuplicatePhone(false);
     setError(null);
@@ -129,6 +134,7 @@ export const AddCustomerModal: React.FC<AddCustomerModalProps> = ({
         },
         aadhaarLastFour: aadhaarLastFour.trim() || undefined,
         panNumber: panNumber.trim().toUpperCase() || undefined,
+        notes: notes.trim() || undefined,
         consentGiven,
         consentPurpose: 'Vehicle purchase & KYC verification at Sultanpur dealership',
         allowDuplicatePhone,
@@ -320,19 +326,14 @@ export const AddCustomerModal: React.FC<AddCustomerModalProps> = ({
             />
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+            <Input label="City / Town" value={city} onChange={(e) => setCity(e.target.value)} />
             <Input
               label="District"
               value={district}
-              disabled
-              helperText="Dealership default: Sultanpur"
+              onChange={(e) => setDistrict(e.target.value)}
             />
-            <Input
-              label="State"
-              value={state}
-              disabled
-              helperText="Dealership default: Uttar Pradesh"
-            />
+            <Input label="State" value={state} onChange={(e) => setState(e.target.value)} />
             <Input
               label="PIN Code *"
               placeholder="6 digits (e.g. 228001)"
@@ -368,6 +369,24 @@ export const AddCustomerModal: React.FC<AddCustomerModalProps> = ({
               value={panNumber}
               onChange={(e) => setPanNumber(e.target.value.toUpperCase())}
               helperText="Stored masked (e.g. ABCDE****F) for privacy."
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="customer-notes-add"
+              className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1"
+            >
+              Notes / Relevant Information
+            </label>
+            <textarea
+              id="customer-notes-add"
+              rows={2}
+              maxLength={1000}
+              placeholder="Reference person, route/stand details, or delivery notes"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500 text-slate-900 dark:text-slate-100"
             />
           </div>
 

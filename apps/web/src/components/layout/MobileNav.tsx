@@ -16,6 +16,10 @@ import {
   FileCheck2,
   AlertTriangle,
   Lock,
+  BarChart3,
+  Shield,
+  KeyRound,
+  UserCog,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
@@ -79,6 +83,11 @@ export const MobileNav: React.FC<MobileNavProps> = ({
                   id: 'finance-dashboard',
                   label: 'Finance & EMI',
                   icon: <IndianRupee className="w-5 h-5" />,
+                },
+                {
+                  id: 'finance-reports',
+                  label: 'Dealership Reports',
+                  icon: <BarChart3 className="w-5 h-5" />,
                 },
               ]
             : []),
@@ -153,7 +162,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
         onClick={onClose}
       />
 
-      <div className="fixed inset-y-0 left-0 w-72 bg-white dark:bg-slate-900 shadow-xl border-r border-slate-200 dark:border-slate-800 p-5 flex flex-col justify-between">
+      <div className="fixed inset-y-0 left-0 w-72 max-w-[85vw] overflow-y-auto bg-white dark:bg-slate-900 shadow-xl border-r border-slate-200 dark:border-slate-800 p-5 flex flex-col justify-between">
         <div className="space-y-6">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -200,6 +209,66 @@ export const MobileNav: React.FC<MobileNavProps> = ({
                   </button>
                 );
               })}
+            </div>
+          )}
+
+          {isAuthenticated && (
+            <div className="space-y-1">
+              <div className="px-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Account &amp; Access
+              </div>
+              {user && user.role === 'ADMIN' && (
+                <button
+                  onClick={() => {
+                    onSelectTab('users');
+                    onClose();
+                  }}
+                  className={`w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium rounded-lg transition-colors ${
+                    activeTab === 'users'
+                      ? 'bg-brand-50 dark:bg-brand-950/60 text-brand-700 dark:text-brand-300 font-semibold'
+                      : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <span className={activeTab === 'users' ? 'text-brand-600' : 'text-slate-400'}>
+                    <UserCog className="w-5 h-5" />
+                  </span>
+                  <span>Staff &amp; Roles</span>
+                </button>
+              )}
+              <button
+                onClick={() => {
+                  onSelectTab('sessions');
+                  onClose();
+                }}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium rounded-lg transition-colors ${
+                  activeTab === 'sessions'
+                    ? 'bg-brand-50 dark:bg-brand-950/60 text-brand-700 dark:text-brand-300 font-semibold'
+                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                <span className={activeTab === 'sessions' ? 'text-brand-600' : 'text-slate-400'}>
+                  <Shield className="w-5 h-5" />
+                </span>
+                <span>Active Sessions</span>
+              </button>
+              <button
+                onClick={() => {
+                  onSelectTab('change-password');
+                  onClose();
+                }}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium rounded-lg transition-colors ${
+                  activeTab === 'change-password'
+                    ? 'bg-brand-50 dark:bg-brand-950/60 text-brand-700 dark:text-brand-300 font-semibold'
+                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                <span
+                  className={activeTab === 'change-password' ? 'text-brand-600' : 'text-slate-400'}
+                >
+                  <KeyRound className="w-5 h-5" />
+                </span>
+                <span>Change Password</span>
+              </button>
             </div>
           )}
 

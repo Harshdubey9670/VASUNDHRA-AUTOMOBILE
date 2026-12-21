@@ -72,7 +72,7 @@ export interface VehicleDocumentSummary {
   vehicleInventoryId: string;
   documentType: VehicleDocumentType;
   originalFileName: string;
-  storageKey: string;
+  storageKey?: string;
   mimeType: string;
   fileSize: number;
   checksum: string;
@@ -117,6 +117,7 @@ export interface VehicleInventorySummary {
   };
   purchaseEntryId?: string;
   chassisNumber: string;
+  registrationNumber?: string;
   engineNumber?: string;
   motorNumber?: string;
   batterySerialNumbers: string[];

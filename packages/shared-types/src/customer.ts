@@ -1,3 +1,6 @@
+import type { VaultDocumentSummary } from './vault.js';
+import type { VehicleDocumentSummary } from './vehicle.js';
+
 export type CustomerType = 'INDIVIDUAL' | 'BUSINESS';
 
 export type KycStatus = 'NOT_STARTED' | 'PENDING' | 'VERIFIED' | 'REJECTED' | 'EXPIRED';
@@ -28,7 +31,7 @@ export interface CustomerDocumentSummary {
   customerId: string;
   documentType: CustomerDocumentType;
   originalFileName: string;
-  storageKey: string;
+  storageKey?: string;
   mimeType: string;
   fileSize: number;
   checksum: string;
@@ -72,15 +75,44 @@ export interface CustomerSummary {
   email?: string;
   address: CustomerAddress;
   kycStatus: KycStatus;
+  notes?: string;
   isArchived: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface CustomerVehicleDocumentEntry extends VehicleDocumentSummary {
+  vehicleCode?: string;
+  chassisNumber?: string;
+  registrationNumber?: string;
+}
+
+export interface CustomerFinancialSummary {
+  totalVehiclesPurchased: number;
+  totalSalesCount: number;
+  confirmedSalesCount: number;
+  totalSaleAmount: number;
+  totalDownPayment: number;
+  totalFinancedPrincipal: number;
+  totalInterestAmount: number;
+  totalPayableAmount: number;
+  totalCashPaid: number;
+  totalWaivedAmount: number;
+  totalOutstandingBalance: number;
+  activeEmiPlansCount: number;
+  installmentsTotalCount: number;
+  installmentsPaidCount: number;
+  installmentsPendingCount: number;
+  installmentsOverdueCount: number;
+  nextEmiDueDate?: string;
+  nextEmiAmount?: number;
 }
 
 export interface CustomerDetail extends CustomerSummary {
   fatherOrGuardianName?: string;
   dateOfBirth?: string;
   occupation?: string;
+  notes?: string;
   kycCompletedAt?: string;
   kycReviewedBy?: {
     id: string;
@@ -100,4 +132,7 @@ export interface CustomerDetail extends CustomerSummary {
     name: string;
   };
   documents: CustomerDocumentSummary[];
+  vaultDocuments?: VaultDocumentSummary[];
+  vehicleDocuments?: CustomerVehicleDocumentEntry[];
+  financialSummary?: CustomerFinancialSummary;
 }

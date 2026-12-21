@@ -69,6 +69,7 @@ export type AuditAction =
   | 'VAULT_DOC_DELETE'
   | 'AUDIT_LOG_EXPORT'
   | 'FINANCIAL_AUDIT_EXPORT'
+  | 'REPORT_EXPORT'
   | 'DOCUMENT_ACCESS';
 
 export type AuditResultStatus = 'SUCCESS' | 'FAILURE';

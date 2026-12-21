@@ -668,6 +668,9 @@ export class InventoryService {
         supplierId: purchase.supplierId,
         purchaseEntryId: purchase._id,
         chassisNumber: unit.chassisNumber.trim().toUpperCase(),
+        registrationNumber: unit.registrationNumber
+          ? unit.registrationNumber.trim().toUpperCase()
+          : undefined,
         engineNumber: unit.engineNumber ? unit.engineNumber.trim().toUpperCase() : undefined,
         motorNumber: unit.motorNumber ? unit.motorNumber.trim().toUpperCase() : undefined,
         batterySerialNumbers: unit.batterySerialNumbers
@@ -800,6 +803,9 @@ export class InventoryService {
         ? new mongoose.Types.ObjectId(input.purchaseEntryId)
         : undefined,
       chassisNumber,
+      registrationNumber: input.registrationNumber
+        ? input.registrationNumber.trim().toUpperCase()
+        : undefined,
       engineNumber: input.engineNumber ? input.engineNumber.trim().toUpperCase() : undefined,
       motorNumber: input.motorNumber ? input.motorNumber.trim().toUpperCase() : undefined,
       batterySerialNumbers: input.batterySerialNumbers
@@ -877,6 +883,7 @@ export class InventoryService {
       filter.$or = [
         { vehicleCode: searchRegex },
         { chassisNumber: searchRegex },
+        { registrationNumber: searchRegex },
         { engineNumber: searchRegex },
         { motorNumber: searchRegex },
         { colour: searchRegex },

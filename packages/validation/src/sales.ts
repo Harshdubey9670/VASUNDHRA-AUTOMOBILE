@@ -137,6 +137,7 @@ export type SaleCancelInput = z.infer<typeof saleCancelSchema>;
 
 export const saleQuerySchema = z.object({
   search: z.string().trim().optional(),
+  vehicleType: vehicleTypeEnum.optional(),
   saleType: saleTypeEnum.optional(),
   saleStatus: saleStatusEnum.optional(),
   paymentStatus: paymentStatusEnum.optional(),

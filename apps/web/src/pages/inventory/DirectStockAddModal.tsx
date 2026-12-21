@@ -27,6 +27,7 @@ export const DirectStockAddModal: React.FC<DirectStockAddModalProps> = ({
     vehicleModelId: '',
     supplierId: '',
     chassisNumber: '',
+    registrationNumber: '',
     engineNumber: '',
     motorNumber: '',
     batterySerialNumbers: [],
@@ -92,6 +93,7 @@ export const DirectStockAddModal: React.FC<DirectStockAddModalProps> = ({
       const payload: SingleVehicleStockCreateInput = {
         ...formData,
         chassisNumber: formData.chassisNumber.trim().toUpperCase(),
+        registrationNumber: formData.registrationNumber?.trim().toUpperCase() || undefined,
         engineNumber: formData.engineNumber?.trim().toUpperCase() || undefined,
         motorNumber: formData.motorNumber?.trim().toUpperCase() || undefined,
         batterySerialNumbers: batterySerials,
@@ -202,6 +204,21 @@ export const DirectStockAddModal: React.FC<DirectStockAddModalProps> = ({
                 }
                 className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-white text-sm font-mono uppercase"
                 required
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold uppercase text-slate-600 dark:text-slate-300 mb-1">
+                Registration Number (Optional)
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. UP44AB1234"
+                value={formData.registrationNumber || ''}
+                onChange={(e) =>
+                  setFormData({ ...formData, registrationNumber: e.target.value.toUpperCase() })
+                }
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-white text-sm font-mono uppercase"
               />
             </div>
 

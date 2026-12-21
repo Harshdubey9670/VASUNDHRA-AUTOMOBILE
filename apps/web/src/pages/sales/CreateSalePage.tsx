@@ -229,10 +229,10 @@ export const CreateSalePage: React.FC<CreateSalePageProps> = ({ onBack, onSaleCr
       </div>
 
       {/* Progress Steps Header */}
-      <div className="grid grid-cols-5 gap-2 text-center text-xs font-semibold">
+      <div className="flex sm:grid sm:grid-cols-5 gap-2 overflow-x-auto pb-1 text-center text-xs font-semibold">
         <button
           onClick={() => setCurrentStep(1)}
-          className={`p-2.5 rounded-lg border flex items-center justify-center gap-1.5 transition-colors ${
+          className={`whitespace-nowrap shrink-0 px-3 py-2.5 rounded-lg border flex items-center justify-center gap-1.5 transition-colors ${
             currentStep === 1
               ? 'bg-sky-50 border-sky-500 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300'
               : selectedCustomer
@@ -246,7 +246,7 @@ export const CreateSalePage: React.FC<CreateSalePageProps> = ({ onBack, onSaleCr
         <button
           onClick={() => selectedCustomer && setCurrentStep(2)}
           disabled={!selectedCustomer}
-          className={`p-2.5 rounded-lg border flex items-center justify-center gap-1.5 transition-colors ${
+          className={`whitespace-nowrap shrink-0 px-3 py-2.5 rounded-lg border flex items-center justify-center gap-1.5 transition-colors ${
             currentStep === 2
               ? 'bg-sky-50 border-sky-500 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300'
               : selectedVehicle
@@ -260,7 +260,7 @@ export const CreateSalePage: React.FC<CreateSalePageProps> = ({ onBack, onSaleCr
         <button
           onClick={() => selectedCustomer && selectedVehicle && setCurrentStep(3)}
           disabled={!selectedCustomer || !selectedVehicle}
-          className={`p-2.5 rounded-lg border flex items-center justify-center gap-1.5 transition-colors ${
+          className={`whitespace-nowrap shrink-0 px-3 py-2.5 rounded-lg border flex items-center justify-center gap-1.5 transition-colors ${
             currentStep === 3
               ? 'bg-sky-50 border-sky-500 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300'
               : taxPreview
@@ -274,7 +274,7 @@ export const CreateSalePage: React.FC<CreateSalePageProps> = ({ onBack, onSaleCr
         <button
           onClick={() => selectedCustomer && selectedVehicle && taxPreview && setCurrentStep(4)}
           disabled={!selectedCustomer || !selectedVehicle || !taxPreview}
-          className={`p-2.5 rounded-lg border flex items-center justify-center gap-1.5 transition-colors ${
+          className={`whitespace-nowrap shrink-0 px-3 py-2.5 rounded-lg border flex items-center justify-center gap-1.5 transition-colors ${
             currentStep === 4
               ? 'bg-sky-50 border-sky-500 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300'
               : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-500 disabled:opacity-50'
@@ -286,7 +286,7 @@ export const CreateSalePage: React.FC<CreateSalePageProps> = ({ onBack, onSaleCr
         <button
           onClick={() => selectedCustomer && selectedVehicle && taxPreview && setCurrentStep(5)}
           disabled={!selectedCustomer || !selectedVehicle || !taxPreview}
-          className={`p-2.5 rounded-lg border flex items-center justify-center gap-1.5 transition-colors ${
+          className={`whitespace-nowrap shrink-0 px-3 py-2.5 rounded-lg border flex items-center justify-center gap-1.5 transition-colors ${
             currentStep === 5
               ? 'bg-sky-50 border-sky-500 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300'
               : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-500 disabled:opacity-50'

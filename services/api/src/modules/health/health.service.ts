@@ -50,8 +50,9 @@ export class HealthService {
       schedulerStatus.status === 'running';
     const isEmailReady =
       config.NODE_ENV !== 'production' || (emailConfig.valid && emailConfig.configured);
+    const isStorageReady = config.NODE_ENV !== 'production' || storageRaw.status === 'ready';
 
-    const ready = isDbReady && isTxReady && isSchedulerReady && isEmailReady;
+    const ready = isDbReady && isTxReady && isSchedulerReady && isEmailReady && isStorageReady;
 
     return {
       ready,

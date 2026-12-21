@@ -171,6 +171,7 @@ export class SalesService {
       fuelType: vehicleModel.fuelType,
       colour: vehicle.colour,
       chassisNumber: vehicle.chassisNumber,
+      registrationNumber: vehicle.registrationNumber,
       engineNumber: vehicle.engineNumber,
       motorNumber: vehicle.motorNumber,
       batteryDetails: {
@@ -750,6 +751,7 @@ export class SalesService {
     if (query.saleType) filter.saleType = query.saleType;
     if (query.saleStatus) filter.saleStatus = query.saleStatus;
     if (query.paymentStatus) filter.paymentStatus = query.paymentStatus;
+    if (query.vehicleType) filter['vehicleSnapshot.vehicleType'] = query.vehicleType;
     if (query.customerId) filter.customerId = new mongoose.Types.ObjectId(query.customerId);
     if (query.vehicleInventoryId)
       filter.vehicleInventoryId = new mongoose.Types.ObjectId(query.vehicleInventoryId);
@@ -757,7 +759,13 @@ export class SalesService {
     if (query.fromDate || query.toDate) {
       const dateFilter: Record<string, Date> = {};
       if (query.fromDate) dateFilter.$gte = new Date(query.fromDate);
-      if (query.toDate) dateFilter.$lte = new Date(query.toDate);
+      if (query.toDate) {
+        const end = new Date(query.toDate);
+        if (/^\d{4}-\d{2}-\d{2}$/.test(query.toDate.trim())) {
+          end.setUTCHours(23, 59, 59, 999);
+        }
+        dateFilter.$lte = end;
+      }
       filter.invoiceDate = dateFilter;
     }
 
@@ -770,6 +778,7 @@ export class SalesService {
         { 'customerSnapshot.fullName': regex },
         { 'customerSnapshot.phone': regex },
         { 'vehicleSnapshot.chassisNumber': regex },
+        { 'vehicleSnapshot.registrationNumber': regex },
       ];
     }
 

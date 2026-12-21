@@ -85,8 +85,8 @@ export const FinanceDashboardPage: React.FC<FinanceDashboardPageProps> = ({ onNa
     );
   }
 
-  const totalCollected = data.totalDownPaymentsCollected + data.totalInstallmentCollections;
-  const totalOutstanding = data.totalOutstandingPrincipal + data.totalOutstandingInterest;
+  const totalCollected = data.totalCashCollected;
+  const totalOutstanding = data.totalEmiPayableOutstanding;
 
   const methodItems = [
     { method: 'CASH', amount: data.collectionsByMethod.cash },
@@ -180,7 +180,7 @@ export const FinanceDashboardPage: React.FC<FinanceDashboardPageProps> = ({ onNa
         <Card className="p-4 border-l-4 border-l-amber-500">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Total Outstanding
+              EMI Payable Outstanding
             </span>
             <CalendarClock className="w-4 h-4 text-amber-500" />
           </div>
@@ -188,7 +188,8 @@ export const FinanceDashboardPage: React.FC<FinanceDashboardPageProps> = ({ onNa
             ₹{totalOutstanding.toLocaleString('en-IN')}
           </div>
           <p className="text-xs text-slate-500 mt-1">
-            Principal: ₹{data.totalOutstandingPrincipal.toLocaleString('en-IN')}
+            Principal: ₹{data.totalOutstandingPrincipal.toLocaleString('en-IN')} • Interest: ₹
+            {data.totalOutstandingInterest.toLocaleString('en-IN')}
           </p>
         </Card>
 
@@ -209,6 +210,39 @@ export const FinanceDashboardPage: React.FC<FinanceDashboardPageProps> = ({ onNa
             </p>
           </Card>
         </div>
+      </div>
+
+      {/* Accounting Clarity Breakdown Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+        <Card className="p-3 bg-slate-50/70 dark:bg-slate-900/40">
+          <div className="text-slate-500">All Confirmed Sales Balance</div>
+          <div className="text-base font-bold text-slate-900 dark:text-slate-100 mt-0.5">
+            ₹{data.totalSalesOutstanding.toLocaleString('en-IN')}
+          </div>
+        </Card>
+        <Card className="p-3 bg-slate-50/70 dark:bg-slate-900/40">
+          <div className="text-slate-500">Upcoming EMIs (Next 30 Days)</div>
+          <div className="text-base font-bold text-sky-700 dark:text-sky-400 mt-0.5">
+            ₹{data.upcomingInstallmentsAmount.toLocaleString('en-IN')}{' '}
+            <span className="text-xs font-normal text-slate-500">
+              ({data.upcomingInstallmentsCount} EMIs)
+            </span>
+          </div>
+        </Card>
+        <Card className="p-3 bg-slate-50/70 dark:bg-slate-900/40">
+          <div className="text-slate-500">Waived / Reversed</div>
+          <div className="text-base font-semibold text-slate-800 dark:text-slate-200 mt-0.5">
+            ₹{data.totalWaivedAmount.toLocaleString('en-IN')} waived • ₹
+            {data.totalReversedAmount.toLocaleString('en-IN')} rev (
+            {data.totalReversedPaymentsCount})
+          </div>
+        </Card>
+        <Card className="p-3 bg-slate-50/70 dark:bg-slate-900/40">
+          <div className="text-slate-500">Excluded Inactive Plans</div>
+          <div className="text-base font-semibold text-slate-700 dark:text-slate-300 mt-0.5">
+            {data.draftFinancingPlansCount} Draft • {data.cancelledFinancingPlansCount} Cancelled
+          </div>
+        </Card>
       </div>
 
       {/* Quick Action Cards & Breakdown */}

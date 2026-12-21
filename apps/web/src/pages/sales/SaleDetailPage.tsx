@@ -297,6 +297,11 @@ export const SaleDetailPage: React.FC<SaleDetailPageProps> = ({ saleId, onBack, 
               <div className="text-xs font-mono text-slate-700 dark:text-slate-300 mt-2">
                 Chassis: {sale.vehicleSnapshot.chassisNumber}
               </div>
+              {sale.vehicleSnapshot.registrationNumber && (
+                <div className="text-xs font-mono text-slate-500">
+                  Reg #: {sale.vehicleSnapshot.registrationNumber}
+                </div>
+              )}
               {sale.vehicleSnapshot.motorNumber && (
                 <div className="text-xs font-mono text-slate-500">
                   Motor: {sale.vehicleSnapshot.motorNumber}

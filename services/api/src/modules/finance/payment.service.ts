@@ -20,6 +20,10 @@ import type {
 } from '@autodesk/shared-types';
 import type { PaymentCreateInput, PaymentQueryInput } from '@autodesk/validation';
 
+function parseInclusiveEndDate(raw: string): Date {
+  return /^\d{4}-\d{2}-\d{2}$/.test(raw) ? new Date(`${raw}T23:59:59.999Z`) : new Date(raw);
+}
+
 export class PaymentService {
   /**
    * Generates a unique collision-resistant payment code PAY-YYYYMMDD-XXXX in Asia/Kolkata IST.
@@ -64,28 +68,66 @@ export class PaymentService {
       const customerId = sale.customerId;
       const paymentAmount = round2(input.paymentAmount);
 
-      // Verify payment does not exceed outstanding balance
-      // Check if financing plan exists
+      // Check if financing plan exists (active, overdue, or draft)
       const plan = await InstallmentPlan.findOne({
         saleId: sale._id,
         planStatus: { $in: ['ACTIVE', 'OVERDUE', 'DRAFT'] },
       }).session(session || null);
 
-      const maxAllowed = plan ? plan.outstandingAmount : sale.balanceAmount;
-      if (paymentAmount > maxAllowed && maxAllowed > 0) {
-        throw new BadRequestError(
-          `Payment amount (₹${paymentAmount}) exceeds total outstanding balance (₹${maxAllowed}).`,
-        );
-      }
-
       if (sale.balanceAmount <= 0 && (!plan || plan.outstandingAmount <= 0)) {
         throw new BadRequestError('This sale and its financing plan have already been fully paid.');
       }
 
-      if (input.targetInstallmentIds && input.targetInstallmentIds.length > 0) {
-        if (!plan || plan.planStatus === 'DRAFT') {
+      let isUnfinancedDownPaymentSettlement = false;
+
+      if (plan && plan.planStatus === 'DRAFT') {
+        const uncollectedDownPayment = Math.max(
+          0,
+          round2(
+            sale.grandTotal -
+              (sale.amountPaidAtSale || 0) -
+              (sale.waivedAmount || 0) -
+              plan.principalAmount,
+          ),
+        );
+        if (input.paymentPurpose !== 'DOWN_PAYMENT' || uncollectedDownPayment <= 0) {
           throw new BadRequestError(
-            'Target installment IDs require an active or overdue financing plan for this sale.',
+            `Financing plan (${plan.planCode}) is currently in DRAFT status. Activate the financing plan before collecting installment payments.`,
+          );
+        }
+        if (paymentAmount > uncollectedDownPayment) {
+          throw new BadRequestError(
+            `Payment amount (₹${paymentAmount}) exceeds remaining uncollected down payment (₹${uncollectedDownPayment}) for DRAFT plan.`,
+          );
+        }
+        isUnfinancedDownPaymentSettlement = true;
+      } else if (plan) {
+        const uncollectedDownPayment = Math.max(
+          0,
+          round2(sale.balanceAmount - plan.outstandingAmount),
+        );
+        if (input.paymentPurpose === 'DOWN_PAYMENT' && uncollectedDownPayment > 0) {
+          if (paymentAmount > uncollectedDownPayment) {
+            throw new BadRequestError(
+              `Down payment amount (₹${paymentAmount}) exceeds remaining uncollected down payment (₹${uncollectedDownPayment}).`,
+            );
+          }
+          isUnfinancedDownPaymentSettlement = true;
+        } else if (paymentAmount > plan.outstandingAmount) {
+          throw new BadRequestError(
+            `Payment amount (₹${paymentAmount}) exceeds total outstanding balance (₹${plan.outstandingAmount}).`,
+          );
+        }
+      } else if (paymentAmount > sale.balanceAmount) {
+        throw new BadRequestError(
+          `Payment amount (₹${paymentAmount}) exceeds total outstanding balance (₹${sale.balanceAmount}).`,
+        );
+      }
+
+      if (input.targetInstallmentIds && input.targetInstallmentIds.length > 0) {
+        if (!plan || plan.planStatus === 'DRAFT' || isUnfinancedDownPaymentSettlement) {
+          throw new BadRequestError(
+            'Target installment IDs require an active or overdue financing plan installment payment.',
           );
         }
         if (new Set(input.targetInstallmentIds).size !== input.targetInstallmentIds.length) {
@@ -104,8 +146,11 @@ export class PaymentService {
       }> = [];
 
       let installments: IInstallment[] = [];
+      const shouldAllocateToPlan = Boolean(
+        plan && plan.planStatus !== 'DRAFT' && !isUnfinancedDownPaymentSettlement,
+      );
 
-      if (plan && plan.planStatus !== 'DRAFT') {
+      if (shouldAllocateToPlan && plan) {
         if (input.targetInstallmentIds && input.targetInstallmentIds.length > 0) {
           const requestedObjectIds = input.targetInstallmentIds.map(
             (id) => new mongoose.Types.ObjectId(id),
@@ -143,7 +188,7 @@ export class PaymentService {
       const receiptNumber = await this.generateReceiptNumber();
       const paymentId = new mongoose.Types.ObjectId();
 
-      if (plan && plan.planStatus !== 'DRAFT') {
+      if (shouldAllocateToPlan && plan) {
         for (const ins of installments) {
           if (remainingToAllocate <= 0) break;
 
@@ -197,10 +242,14 @@ export class PaymentService {
         await PaymentAllocation.insertMany(allocationsToInsert, { session: session || undefined });
       }
 
-      // Reconcile Sale financial balances
+      // Reconcile Sale financial balances using canonical total liability (grandTotal + financedInterestAmount)
       const previousBalance = sale.balanceAmount;
+      const totalSaleLiability = round2(sale.grandTotal + (sale.financedInterestAmount || 0));
       sale.amountPaidAtSale = round2(sale.amountPaidAtSale + paymentAmount);
-      sale.balanceAmount = Math.max(0, round2(sale.balanceAmount - paymentAmount));
+      sale.balanceAmount = Math.max(
+        0,
+        round2(totalSaleLiability - sale.amountPaidAtSale - (sale.waivedAmount || 0)),
+      );
       if (sale.balanceAmount === 0) {
         sale.paymentStatus = 'PAID';
       } else {
@@ -209,8 +258,10 @@ export class PaymentService {
       await sale.save({ session: session || undefined });
 
       // Create Payment document
-      const allocatedAmount = round2(paymentAmount - remainingToAllocate);
-      const unallocatedAmount = round2(remainingToAllocate);
+      const allocatedAmount = shouldAllocateToPlan
+        ? round2(paymentAmount - remainingToAllocate)
+        : 0;
+      const unallocatedAmount = shouldAllocateToPlan ? round2(remainingToAllocate) : paymentAmount;
 
       const payment = await Payment.create(
         [
@@ -314,7 +365,7 @@ export class PaymentService {
         }
       }
 
-      // Revert InstallmentPlan balances
+      // Revert InstallmentPlan balances & status
       if (payment.installmentPlanId) {
         const plan = await InstallmentPlan.findById(payment.installmentPlanId).session(
           session || null,
@@ -325,20 +376,34 @@ export class PaymentService {
             round2(plan.amountCollected - payment.allocatedAmount),
           );
           plan.outstandingAmount = round2(plan.outstandingAmount + payment.allocatedAmount);
-          if (plan.planStatus === 'COMPLETED') {
-            plan.planStatus = 'ACTIVE';
+          if (plan.outstandingAmount > 0) {
+            const overdueExists = await Installment.exists({
+              installmentPlanId: plan._id,
+              installmentStatus: 'OVERDUE',
+              remainingAmount: { $gt: 0 },
+            }).session(session || null);
+            plan.planStatus = overdueExists ? 'OVERDUE' : 'ACTIVE';
           }
           await plan.save({ session: session || undefined });
         }
       }
 
-      // Revert Sale balances
+      // Revert Sale balances using canonical total liability (grandTotal + financedInterestAmount)
+      const previousSaleBalance = sale.balanceAmount;
+      const totalSaleLiability = round2(sale.grandTotal + (sale.financedInterestAmount || 0));
       sale.amountPaidAtSale = Math.max(0, round2(sale.amountPaidAtSale - payment.paymentAmount));
-      sale.balanceAmount = round2(sale.balanceAmount + payment.paymentAmount);
-      if (sale.balanceAmount >= sale.grandTotal) {
+      sale.balanceAmount = Math.max(
+        0,
+        round2(totalSaleLiability - sale.amountPaidAtSale - (sale.waivedAmount || 0)),
+      );
+      if (sale.balanceAmount >= totalSaleLiability && (sale.waivedAmount || 0) === 0) {
         sale.paymentStatus = 'UNPAID';
-      } else if (sale.amountPaidAtSale > 0) {
+      } else if (sale.balanceAmount === 0) {
+        sale.paymentStatus = 'PAID';
+      } else if (sale.amountPaidAtSale > 0 || (sale.waivedAmount || 0) > 0) {
         sale.paymentStatus = 'PARTIALLY_PAID';
+      } else {
+        sale.paymentStatus = 'UNPAID';
       }
       await sale.save({ session: session || undefined });
 
@@ -360,7 +425,7 @@ export class PaymentService {
             customerId: payment.customerId,
             previousValues: {
               paymentStatus: 'COMPLETED',
-              balanceAmount: sale.balanceAmount - payment.paymentAmount,
+              balanceAmount: previousSaleBalance,
             },
             newValues: { paymentStatus: 'REVERSED', balanceAmount: sale.balanceAmount },
             reason,
@@ -471,7 +536,7 @@ export class PaymentService {
       if (query.fromDate)
         (filter.paymentDate as Record<string, unknown>).$gte = new Date(query.fromDate);
       if (query.toDate)
-        (filter.paymentDate as Record<string, unknown>).$lte = new Date(query.toDate);
+        (filter.paymentDate as Record<string, unknown>).$lte = parseInclusiveEndDate(query.toDate);
     }
 
     if (query.search) {
@@ -516,129 +581,238 @@ export class PaymentService {
   }
 
   /**
-   * Real-time financial dashboard KPIs computed via MongoDB aggregation (Zero mock data)
+   * Real-time financial dashboard KPIs computed via MongoDB aggregation (Zero mock data, zero double counting)
    */
   public static async getFinancialDashboard(): Promise<FinancialDashboardSummary> {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
     const firstOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
+    const next30Days = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+    const activePlanIds = await InstallmentPlan.find({
+      planStatus: { $in: ['ACTIVE', 'OVERDUE'] },
+    })
+      .select('_id')
+      .lean();
+    const activeIds = activePlanIds.map((p) => p._id);
 
-    const [paymentAgg, planAgg, overdueAgg, recentPayments] = await Promise.all([
-      Payment.aggregate([
-        { $match: { paymentStatus: 'COMPLETED' } },
-        {
-          $group: {
-            _id: null,
-            totalCollections: { $sum: '$paymentAmount' },
-            cashTotal: {
-              $sum: { $cond: [{ $eq: ['$paymentMethod', 'CASH'] }, '$paymentAmount', 0] },
-            },
-            upiTotal: {
-              $sum: { $cond: [{ $eq: ['$paymentMethod', 'UPI'] }, '$paymentAmount', 0] },
-            },
-            bankTotal: {
-              $sum: { $cond: [{ $eq: ['$paymentMethod', 'BANK_TRANSFER'] }, '$paymentAmount', 0] },
-            },
-            chequeTotal: {
-              $sum: { $cond: [{ $eq: ['$paymentMethod', 'CHEQUE'] }, '$paymentAmount', 0] },
-            },
-            downPaymentTotal: {
-              $sum: { $cond: [{ $eq: ['$paymentPurpose', 'DOWN_PAYMENT'] }, '$paymentAmount', 0] },
-            },
-            installmentTotal: {
-              $sum: { $cond: [{ $eq: ['$paymentPurpose', 'INSTALLMENT'] }, '$paymentAmount', 0] },
-            },
-            partialTotal: {
-              $sum: {
-                $cond: [{ $eq: ['$paymentPurpose', 'PARTIAL_PAYMENT'] }, '$paymentAmount', 0],
+    const [paymentAgg, reversedAgg, planAgg, overdueAgg, upcomingAgg, salesAgg, recentPayments] =
+      await Promise.all([
+        Payment.aggregate([
+          { $match: { paymentStatus: 'COMPLETED' } },
+          {
+            $group: {
+              _id: null,
+              totalCollections: { $sum: '$paymentAmount' },
+              cashTotal: {
+                $sum: { $cond: [{ $eq: ['$paymentMethod', 'CASH'] }, '$paymentAmount', 0] },
+              },
+              upiTotal: {
+                $sum: { $cond: [{ $eq: ['$paymentMethod', 'UPI'] }, '$paymentAmount', 0] },
+              },
+              bankTotal: {
+                $sum: {
+                  $cond: [{ $eq: ['$paymentMethod', 'BANK_TRANSFER'] }, '$paymentAmount', 0],
+                },
+              },
+              chequeTotal: {
+                $sum: { $cond: [{ $eq: ['$paymentMethod', 'CHEQUE'] }, '$paymentAmount', 0] },
+              },
+              downPaymentTotal: {
+                $sum: {
+                  $cond: [{ $eq: ['$paymentPurpose', 'DOWN_PAYMENT'] }, '$paymentAmount', 0],
+                },
+              },
+              installmentTotal: {
+                $sum: { $cond: [{ $eq: ['$paymentPurpose', 'INSTALLMENT'] }, '$paymentAmount', 0] },
+              },
+              partialTotal: {
+                $sum: {
+                  $cond: [{ $eq: ['$paymentPurpose', 'PARTIAL_PAYMENT'] }, '$paymentAmount', 0],
+                },
+              },
+              settlementTotal: {
+                $sum: {
+                  $cond: [{ $eq: ['$paymentPurpose', 'FULL_SETTLEMENT'] }, '$paymentAmount', 0],
+                },
+              },
+              otherTotal: {
+                $sum: { $cond: [{ $eq: ['$paymentPurpose', 'OTHER'] }, '$paymentAmount', 0] },
+              },
+              todayTotal: {
+                $sum: { $cond: [{ $gte: ['$paymentDate', today] }, '$paymentAmount', 0] },
+              },
+              monthTotal: {
+                $sum: { $cond: [{ $gte: ['$paymentDate', firstOfMonth] }, '$paymentAmount', 0] },
               },
             },
-            settlementTotal: {
-              $sum: {
-                $cond: [{ $eq: ['$paymentPurpose', 'FULL_SETTLEMENT'] }, '$paymentAmount', 0],
+          },
+        ]),
+
+        Payment.aggregate([
+          { $match: { paymentStatus: 'REVERSED' } },
+          {
+            $group: {
+              _id: null,
+              totalReversed: { $sum: '$paymentAmount' },
+              count: { $sum: 1 },
+            },
+          },
+        ]),
+
+        InstallmentPlan.aggregate([
+          {
+            $group: {
+              _id: '$planStatus',
+              count: { $sum: 1 },
+              totalPrincipal: { $sum: '$principalAmount' },
+              totalOutstanding: { $sum: '$outstandingAmount' },
+            },
+          },
+        ]),
+
+        activeIds.length > 0
+          ? Installment.aggregate([
+              {
+                $match: {
+                  installmentPlanId: { $in: activeIds },
+                  dueDate: { $lt: new Date() },
+                  remainingAmount: { $gt: 0 },
+                  installmentStatus: { $nin: ['PAID', 'WAIVED'] },
+                },
+              },
+              {
+                $group: {
+                  _id: null,
+                  totalOverdue: { $sum: '$remainingAmount' },
+                },
+              },
+            ])
+          : Promise.resolve([]),
+
+        activeIds.length > 0
+          ? Installment.aggregate([
+              {
+                $match: {
+                  installmentPlanId: { $in: activeIds },
+                  dueDate: { $gte: today, $lte: next30Days },
+                  remainingAmount: { $gt: 0 },
+                  installmentStatus: { $nin: ['PAID', 'WAIVED'] },
+                },
+              },
+              {
+                $group: {
+                  _id: null,
+                  upcomingCount: { $sum: 1 },
+                  upcomingAmount: { $sum: '$remainingAmount' },
+                },
+              },
+            ])
+          : Promise.resolve([]),
+
+        Sale.aggregate([
+          { $match: { saleStatus: { $ne: 'CANCELLED' } } },
+          {
+            $group: {
+              _id: null,
+              totalWaived: { $sum: { $ifNull: ['$waivedAmount', 0] } },
+              totalConfirmedBalance: {
+                $sum: {
+                  $cond: [{ $eq: ['$saleStatus', 'CONFIRMED'] }, '$balanceAmount', 0],
+                },
               },
             },
-            otherTotal: {
-              $sum: { $cond: [{ $eq: ['$paymentPurpose', 'OTHER'] }, '$paymentAmount', 0] },
-            },
-            todayTotal: {
-              $sum: { $cond: [{ $gte: ['$paymentDate', today] }, '$paymentAmount', 0] },
-            },
-            monthTotal: {
-              $sum: { $cond: [{ $gte: ['$paymentDate', firstOfMonth] }, '$paymentAmount', 0] },
-            },
           },
-        },
-      ]),
+        ]),
 
-      InstallmentPlan.aggregate([
-        {
-          $group: {
-            _id: '$planStatus',
-            count: { $sum: 1 },
-            totalPrincipal: { $sum: '$principalAmount' },
-            totalInterest: { $sum: '$totalInterestAmount' },
-            totalCollected: { $sum: '$amountCollected' },
-            totalOutstanding: { $sum: '$outstandingAmount' },
-          },
-        },
-      ]),
-
-      Installment.aggregate([
-        {
-          $match: {
-            dueDate: { $lt: new Date() },
-            remainingAmount: { $gt: 0 },
-            installmentStatus: { $nin: ['PAID', 'WAIVED'] },
-          },
-        },
-        {
-          $group: {
-            _id: null,
-            totalOverdue: { $sum: '$remainingAmount' },
-          },
-        },
-      ]),
-
-      Payment.find({ paymentStatus: 'COMPLETED' })
-        .populate('customerId', 'fullName primaryPhone')
-        .populate('saleId', 'saleCode')
-        .sort({ paymentDate: -1 })
-        .limit(5),
-    ]);
+        Payment.find({ paymentStatus: 'COMPLETED' })
+          .populate('customerId', 'fullName primaryPhone')
+          .populate('saleId', 'saleCode')
+          .sort({ paymentDate: -1 })
+          .limit(5),
+      ]);
 
     const pSummary = paymentAgg[0] || {};
+    const revSummary = reversedAgg[0] || {};
     const oSummary = overdueAgg[0] || {};
+    const upSummary = upcomingAgg[0] || {};
+    const sSummary = salesAgg[0] || {};
 
     let totalFinanced = 0;
-    let totalInterest = 0;
-    let totalOutstanding = 0;
+    let totalPlanOutstanding = 0;
     let activePlans = 0;
     let completedPlans = 0;
     let overduePlans = 0;
+    let draftPlans = 0;
+    let cancelledPlans = 0;
 
     for (const p of planAgg) {
+      if (p._id === 'DRAFT') {
+        draftPlans += p.count || 0;
+        continue;
+      }
+      if (p._id === 'CANCELLED') {
+        cancelledPlans += p.count || 0;
+        continue;
+      }
       totalFinanced += p.totalPrincipal || 0;
-      totalInterest += p.totalInterest || 0;
-      totalOutstanding += p.totalOutstanding || 0;
+      if (p._id === 'ACTIVE' || p._id === 'OVERDUE') {
+        totalPlanOutstanding += p.totalOutstanding || 0;
+      }
       if (p._id === 'ACTIVE') activePlans += p.count || 0;
       if (p._id === 'COMPLETED') completedPlans += p.count || 0;
       if (p._id === 'OVERDUE') overduePlans += p.count || 0;
     }
 
+    // Compute exact remaining principal vs remaining interest strictly from unpaid installments of ACTIVE/OVERDUE plans
+    let outstandingPrincipal = 0;
+    let outstandingInterest = 0;
+
+    if (activeIds.length > 0) {
+      const unpaidInstallments = await Installment.find({
+        installmentPlanId: { $in: activeIds },
+        remainingAmount: { $gt: 0 },
+        installmentStatus: { $nin: ['PAID', 'WAIVED'] },
+      })
+        .select('principalDue interestDue amountPaid remainingAmount')
+        .lean();
+
+      for (const ins of unpaidInstallments) {
+        const principalPaid = Math.min(ins.principalDue || 0, ins.amountPaid || 0);
+        const remPrincipal = Math.min(
+          ins.remainingAmount || 0,
+          Math.max(0, round2((ins.principalDue || 0) - principalPaid)),
+        );
+        const remInterest = Math.max(0, round2((ins.remainingAmount || 0) - remPrincipal));
+        outstandingPrincipal = round2(outstandingPrincipal + remPrincipal);
+        outstandingInterest = round2(outstandingInterest + remInterest);
+      }
+    }
+
+    const totalEmiPayableOutstanding = round2(totalPlanOutstanding);
+
     return {
       totalFinancedAmount: round2(totalFinanced),
       totalDownPaymentsCollected: round2(pSummary.downPaymentTotal || 0),
       totalInstallmentCollections: round2(pSummary.installmentTotal || 0),
-      totalOutstandingPrincipal: round2(totalOutstanding),
-      totalOutstandingInterest: round2(totalInterest),
+      totalOutstandingPrincipal: round2(outstandingPrincipal),
+      totalOutstandingInterest: round2(outstandingInterest),
+      totalEmiPayableOutstanding,
+      totalCashCollected: round2(pSummary.totalCollections || 0),
+      totalWaivedAmount: round2(sSummary.totalWaived || 0),
+      totalReversedAmount: round2(revSummary.totalReversed || 0),
+      totalReversedPaymentsCount: revSummary.count || 0,
+      totalSalesOutstanding: round2(sSummary.totalConfirmedBalance || 0),
+      upcomingInstallmentsCount: upSummary.upcomingCount || 0,
+      upcomingInstallmentsAmount: round2(upSummary.upcomingAmount || 0),
       totalCollectionsToday: round2(pSummary.todayTotal || 0),
       totalCollectionsThisMonth: round2(pSummary.monthTotal || 0),
       overdueInstallmentAmount: round2(oSummary.totalOverdue || 0),
       activeFinancingPlansCount: activePlans,
       completedFinancingPlansCount: completedPlans,
       overdueFinancingPlansCount: overduePlans,
+      draftFinancingPlansCount: draftPlans,
+      cancelledFinancingPlansCount: cancelledPlans,
       collectionsByMethod: {
         cash: round2(pSummary.cashTotal || 0),
         upi: round2(pSummary.upiTotal || 0),
@@ -664,7 +838,7 @@ export class PaymentService {
     toDate?: string,
   ): Promise<DailyCollectionReportItem[]> {
     const start = fromDate ? new Date(fromDate) : new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-    const end = toDate ? new Date(toDate) : new Date();
+    const end = toDate ? parseInclusiveEndDate(toDate) : new Date();
 
     const agg = await Payment.aggregate([
       {
@@ -707,8 +881,17 @@ export class PaymentService {
   /**
    * Overdue installments report
    */
-  public static async getOverdueReport(): Promise<OverdueInstallmentReportItem[]> {
+  public static async getOverdueReport(limit = 500): Promise<OverdueInstallmentReportItem[]> {
+    const safeLimit = Math.min(Math.max(Number(limit) || 500, 1), 2000);
+    const activePlanIds = await InstallmentPlan.find({
+      planStatus: { $in: ['ACTIVE', 'OVERDUE'] },
+    })
+      .select('_id')
+      .lean();
+    if (activePlanIds.length === 0) return [];
+
     const overdueInstallments = await Installment.find({
+      installmentPlanId: { $in: activePlanIds.map((p) => p._id) },
       dueDate: { $lt: new Date() },
       remainingAmount: { $gt: 0 },
       installmentStatus: { $nin: ['PAID', 'WAIVED'] },
@@ -717,7 +900,7 @@ export class PaymentService {
       .populate('installmentPlanId', 'planCode')
       .populate('saleId', 'saleCode')
       .sort({ dueDate: 1 })
-      .limit(100);
+      .limit(safeLimit);
 
     const now = new Date().getTime();
 

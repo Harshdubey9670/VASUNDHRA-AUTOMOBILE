@@ -41,6 +41,7 @@ export class VaultController {
           ipAddress: req.ip,
           userAgent: req.get('user-agent'),
         },
+        req.user!.role,
       );
       sendCreated(res, doc, 'Document uploaded to encrypted vault successfully');
     } catch (error) {

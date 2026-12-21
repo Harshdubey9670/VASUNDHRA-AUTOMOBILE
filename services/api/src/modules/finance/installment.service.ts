@@ -75,15 +75,9 @@ export class InstallmentService {
     const p = round2(principal);
     const r = rateAnnualPercent;
     let totalInterest = 0;
+    const installmentAmounts: Array<{ principal: number; interest: number; total: number }> = [];
 
-    if (method === 'ZERO_INTEREST' || r <= 0) {
-      totalInterest = 0;
-    } else if (method === 'FLAT_RATE') {
-      let timeYears = count / 12;
-      if (frequency === 'WEEKLY') timeYears = count / 52;
-      if (frequency === 'BIWEEKLY') timeYears = count / 26;
-      totalInterest = round2(p * (r / 100) * timeYears);
-    } else if (method === 'REDUCING_BALANCE') {
+    if (method === 'REDUCING_BALANCE' && r > 0) {
       let periodsPerYear = 12;
       if (frequency === 'WEEKLY') periodsPerYear = 52;
       if (frequency === 'BIWEEKLY') periodsPerYear = 26;
@@ -92,13 +86,51 @@ export class InstallmentService {
         (p * ratePerPeriod * Math.pow(1 + ratePerPeriod, count)) /
           (Math.pow(1 + ratePerPeriod, count) - 1),
       );
-      totalInterest = round2(emi * count - p);
+
+      let remainingBalance = p;
+      let runningInterest = 0;
+
+      for (let i = 1; i <= count; i++) {
+        const interestPart = round2(remainingBalance * ratePerPeriod);
+        if (i === count) {
+          const lastPrincipal = round2(remainingBalance);
+          installmentAmounts.push({
+            principal: lastPrincipal,
+            interest: interestPart,
+            total: round2(lastPrincipal + interestPart),
+          });
+          runningInterest = round2(runningInterest + interestPart);
+        } else {
+          let principalPart = round2(emi - interestPart);
+          if (principalPart < 0) principalPart = 0;
+          if (principalPart > remainingBalance) principalPart = round2(remainingBalance);
+          remainingBalance = round2(remainingBalance - principalPart);
+          runningInterest = round2(runningInterest + interestPart);
+          installmentAmounts.push({
+            principal: principalPart,
+            interest: interestPart,
+            total: round2(principalPart + interestPart),
+          });
+        }
+      }
+
+      totalInterest = runningInterest;
+      const totalPayable = round2(p + totalInterest);
+      return { totalInterest, totalPayable, installmentAmounts };
+    }
+
+    if (method === 'ZERO_INTEREST' || r <= 0) {
+      totalInterest = 0;
+    } else if (method === 'FLAT_RATE') {
+      let timeYears = count / 12;
+      if (frequency === 'WEEKLY') timeYears = count / 52;
+      if (frequency === 'BIWEEKLY') timeYears = count / 26;
+      totalInterest = round2(p * (r / 100) * timeYears);
     }
 
     const totalPayable = round2(p + totalInterest);
 
     // Calculate installment schedule lines with final installment absorbing remainder
-    const installmentAmounts: Array<{ principal: number; interest: number; total: number }> = [];
     const basePrincipal = round2(p / count);
     const baseInterest = round2(totalInterest / count);
 
@@ -158,9 +190,32 @@ export class InstallmentService {
       );
     }
 
-    // Verify down payment and principal reconciliation
+    // Verify down payment and principal reconciliation against prior cash/waivers on the sale
+    const alreadyPaidOnSale = round2(sale.amountPaidAtSale || 0);
+    const alreadyWaivedOnSale = round2(sale.waivedAmount || 0);
+    const remainingSalePrincipal = Math.max(
+      0,
+      round2(sale.grandTotal - alreadyPaidOnSale - alreadyWaivedOnSale),
+    );
+
+    if (remainingSalePrincipal <= 0) {
+      throw new BadRequestError('This sale has no remaining principal balance to finance.');
+    }
+
     const downPayment = round2(input.downPaymentAmount || 0);
-    const principal = round2(sale.grandTotal - downPayment);
+    if (downPayment > sale.grandTotal) {
+      throw new BadRequestError(
+        'Down payment covers or exceeds the sale grand total. Financed principal must be positive.',
+      );
+    }
+
+    if (alreadyPaidOnSale > 0 && downPayment < alreadyPaidOnSale) {
+      throw new BadRequestError(
+        `Down payment amount (₹${downPayment}) cannot be less than cash already paid on this sale (₹${alreadyPaidOnSale}).`,
+      );
+    }
+
+    const principal = round2(sale.grandTotal - downPayment - alreadyWaivedOnSale);
 
     if (principal <= 0) {
       throw new BadRequestError(
@@ -283,6 +338,24 @@ export class InstallmentService {
       plan.planStatus = 'ACTIVE';
       plan.updatedBy = new mongoose.Types.ObjectId(userId);
       await plan.save({ session: session || undefined });
+
+      // Synchronize Sale total payable liability to include financed interest
+      sale.financedInterestAmount = round2(
+        (sale.financedInterestAmount || 0) + plan.totalInterestAmount,
+      );
+      const totalSaleLiability = round2(sale.grandTotal + sale.financedInterestAmount);
+      sale.balanceAmount = Math.max(
+        0,
+        round2(totalSaleLiability - sale.amountPaidAtSale - (sale.waivedAmount || 0)),
+      );
+      if (sale.balanceAmount === 0) {
+        sale.paymentStatus = 'PAID';
+      } else if (sale.amountPaidAtSale > 0 || (sale.waivedAmount || 0) > 0) {
+        sale.paymentStatus = 'PARTIALLY_PAID';
+      } else {
+        sale.paymentStatus = 'UNPAID';
+      }
+      await sale.save({ session: session || undefined });
 
       await FinancialAudit.create(
         [
@@ -438,6 +511,25 @@ export class InstallmentService {
 
       await plan.save({ session: session || undefined });
 
+      // Reconcile parent Sale financed interest and remaining liability after restructuring
+      const sale = await Sale.findById(plan.saleId).session(session || null);
+      if (sale) {
+        sale.financedInterestAmount = round2((sale.financedInterestAmount || 0) + totalInterest);
+        const totalSaleLiability = round2(sale.grandTotal + sale.financedInterestAmount);
+        sale.balanceAmount = Math.max(
+          0,
+          round2(totalSaleLiability - sale.amountPaidAtSale - (sale.waivedAmount || 0)),
+        );
+        if (sale.balanceAmount === 0) {
+          sale.paymentStatus = 'PAID';
+        } else if (sale.amountPaidAtSale > 0 || (sale.waivedAmount || 0) > 0) {
+          sale.paymentStatus = 'PARTIALLY_PAID';
+        } else {
+          sale.paymentStatus = 'UNPAID';
+        }
+        await sale.save({ session: session || undefined });
+      }
+
       await FinancialAudit.create(
         [
           {
@@ -503,6 +595,15 @@ export class InstallmentService {
         plan.outstandingAmount = Math.max(0, round2(plan.outstandingAmount - waivedAmount));
         if (plan.outstandingAmount === 0) {
           plan.planStatus = 'COMPLETED';
+        } else if (plan.planStatus === 'OVERDUE') {
+          const remainingOverdue = await Installment.countDocuments({
+            installmentPlanId: plan._id,
+            installmentStatus: 'OVERDUE',
+            remainingAmount: { $gt: 0 },
+          }).session(session || null);
+          if (remainingOverdue === 0) {
+            plan.planStatus = 'ACTIVE';
+          }
         }
         await plan.save({ session: session || undefined });
       }
@@ -513,22 +614,24 @@ export class InstallmentService {
       let nextSaleBalance: number | undefined;
       let prevSalePaymentStatus: string | undefined;
       let nextSalePaymentStatus: string | undefined;
-      let waivedPrincipalCredit = 0;
+      let waivedCredit = 0;
 
       if (sale) {
         prevSaleBalance = sale.balanceAmount;
         prevSalePaymentStatus = sale.paymentStatus;
-        const principalAlreadyPaid = Math.min(installment.principalDue, installment.amountPaid);
-        const unpaidPrincipalOnInst = Math.max(
-          0,
-          round2(installment.principalDue - principalAlreadyPaid),
-        );
-        waivedPrincipalCredit = Math.min(prevSaleBalance, unpaidPrincipalOnInst);
+        const totalSaleLiability = round2(sale.grandTotal + (sale.financedInterestAmount || 0));
+        waivedCredit = Math.min(prevSaleBalance, waivedAmount);
         if (plan && plan.planStatus === 'COMPLETED') {
-          waivedPrincipalCredit = prevSaleBalance;
+          waivedCredit = Math.max(
+            0,
+            round2(totalSaleLiability - sale.amountPaidAtSale - (sale.waivedAmount || 0)),
+          );
         }
-        sale.balanceAmount = Math.max(0, round2(prevSaleBalance - waivedPrincipalCredit));
-        sale.waivedAmount = round2((sale.waivedAmount || 0) + waivedPrincipalCredit);
+        sale.waivedAmount = round2((sale.waivedAmount || 0) + waivedCredit);
+        sale.balanceAmount = Math.max(
+          0,
+          round2(totalSaleLiability - sale.amountPaidAtSale - sale.waivedAmount),
+        );
         if (sale.balanceAmount === 0) {
           sale.paymentStatus = 'PAID';
         } else if (sale.amountPaidAtSale > 0 || sale.waivedAmount > 0) {
@@ -558,7 +661,7 @@ export class InstallmentService {
             newValues: {
               remainingAmount: 0,
               status: 'WAIVED',
-              waivedPrincipalCredit,
+              waivedPrincipalCredit: waivedCredit,
               ...(plan
                 ? { planOutstandingAmount: plan.outstandingAmount, planStatus: plan.planStatus }
                 : {}),

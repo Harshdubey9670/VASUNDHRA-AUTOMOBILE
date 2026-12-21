@@ -5,7 +5,13 @@ import { Input } from '../../components/ui/Input';
 import { Badge } from '../../components/ui/Badge';
 import { LoadingSpinner } from '../../components/ui/LoadingSpinner';
 import { listSalesApi, downloadInvoicePdfApi } from '../../services/api';
-import type { SaleSummary, SaleStatus, SaleType, PaymentStatus } from '@autodesk/shared-types';
+import type {
+  SaleSummary,
+  SaleStatus,
+  SaleType,
+  PaymentStatus,
+  VehicleType,
+} from '@autodesk/shared-types';
 import { Plus, Search, FileText, Download, BarChart2, Eye } from 'lucide-react';
 
 interface SalesListPageProps {
@@ -28,6 +34,9 @@ export const SalesListPage: React.FC<SalesListPageProps> = ({
   const [statusFilter, setStatusFilter] = useState<SaleStatus | ''>('');
   const [typeFilter, setTypeFilter] = useState<SaleType | ''>('');
   const [paymentFilter, setPaymentFilter] = useState<PaymentStatus | ''>('');
+  const [vehicleTypeFilter, setVehicleTypeFilter] = useState<VehicleType | ''>('');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
 
   const fetchSales = async () => {
     setIsLoading(true);
@@ -38,6 +47,9 @@ export const SalesListPage: React.FC<SalesListPageProps> = ({
         saleStatus: statusFilter || undefined,
         saleType: typeFilter || undefined,
         paymentStatus: paymentFilter || undefined,
+        vehicleType: vehicleTypeFilter || undefined,
+        fromDate: fromDate || undefined,
+        toDate: toDate || undefined,
       });
       setSales(res.sales);
     } catch (err: unknown) {
@@ -49,7 +61,7 @@ export const SalesListPage: React.FC<SalesListPageProps> = ({
 
   useEffect(() => {
     fetchSales();
-  }, [statusFilter, typeFilter, paymentFilter]);
+  }, [statusFilter, typeFilter, paymentFilter, vehicleTypeFilter, fromDate, toDate]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -130,7 +142,7 @@ export const SalesListPage: React.FC<SalesListPageProps> = ({
             </Button>
           </form>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
             <div>
               <label className="block text-xs font-medium text-slate-500 mb-1">Sale Status</label>
               <select
@@ -160,6 +172,19 @@ export const SalesListPage: React.FC<SalesListPageProps> = ({
             </div>
 
             <div>
+              <label className="block text-xs font-medium text-slate-500 mb-1">Vehicle Type</label>
+              <select
+                value={vehicleTypeFilter}
+                onChange={(e) => setVehicleTypeFilter(e.target.value as VehicleType | '')}
+                className="w-full text-sm border rounded-md px-3 py-1.5 border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
+              >
+                <option value="">All Vehicles</option>
+                <option value="AUTO_RICKSHAW">Auto Rickshaw</option>
+                <option value="E_RICKSHAW">E-Rickshaw</option>
+              </select>
+            </div>
+
+            <div>
               <label className="block text-xs font-medium text-slate-500 mb-1">
                 Payment Status
               </label>
@@ -173,6 +198,27 @@ export const SalesListPage: React.FC<SalesListPageProps> = ({
                 <option value="PARTIALLY_PAID">Partially Paid</option>
                 <option value="UNPAID">Unpaid</option>
               </select>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-xs font-medium text-slate-500 mb-1">From Date</label>
+                <input
+                  type="date"
+                  value={fromDate}
+                  onChange={(e) => setFromDate(e.target.value)}
+                  className="w-full text-sm border rounded-md px-2 py-1.5 border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-500 mb-1">To Date</label>
+                <input
+                  type="date"
+                  value={toDate}
+                  onChange={(e) => setToDate(e.target.value)}
+                  className="w-full text-sm border rounded-md px-2 py-1.5 border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100"
+                />
+              </div>
             </div>
           </div>
         </div>

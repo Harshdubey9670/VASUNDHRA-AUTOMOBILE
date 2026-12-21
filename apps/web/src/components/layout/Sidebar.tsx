@@ -19,6 +19,7 @@ import {
   Building2,
   IndianRupee,
   AlertTriangle,
+  BarChart3,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { Badge } from '../ui/Badge';
@@ -151,6 +152,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, onSelectTab }) => {
                   label: 'Finance & EMI',
                   icon: <IndianRupee className="w-4 h-4" />,
                   badge: 'Module 05',
+                },
+                {
+                  id: 'finance-reports',
+                  label: 'Dealership Reports',
+                  icon: <BarChart3 className="w-4 h-4" />,
                 },
               ]
             : []),

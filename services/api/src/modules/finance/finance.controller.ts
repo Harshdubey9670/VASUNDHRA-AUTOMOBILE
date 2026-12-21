@@ -3,6 +3,7 @@ import { InstallmentService } from './installment.service.js';
 import { PaymentService } from './payment.service.js';
 import { InstallmentSchedulerService } from './installmentScheduler.service.js';
 import { PaymentReceiptPdfService } from './paymentReceiptPdf.service.js';
+import { ReportService } from './report.service.js';
 import { sendSuccess, sendCreated } from '../../utils/apiResponse.js';
 import type {
   FinancingPlanCreateInput,
@@ -13,6 +14,7 @@ import type {
   PaymentQueryInput,
   PaymentReverseInput,
   InstallmentWaiveInput,
+  ReportQueryInput,
 } from '@autodesk/validation';
 
 export class FinanceController {
@@ -286,6 +288,175 @@ export class FinanceController {
     try {
       const result = await InstallmentSchedulerService.checkAndMarkOverdueInstallments();
       sendSuccess(res, result, 200, 'Overdue check job executed successfully');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async getCustomerListReport(
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> {
+    try {
+      const query = req.query as unknown as ReportQueryInput;
+      const report = await ReportService.getCustomerListReport(query);
+      sendSuccess(res, report, 200, 'Customer list report retrieved successfully');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async exportCustomerListCsv(
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> {
+    try {
+      const query = req.query as unknown as ReportQueryInput;
+      const result = await ReportService.exportCustomerListCsv(query, req.user!.id, {
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent'),
+      });
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="${result.filename}"`);
+      res.status(200).send(result.csv);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async getSalesRegisterReport(
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> {
+    try {
+      const query = req.query as unknown as ReportQueryInput;
+      const report = await ReportService.getSalesRegisterReport(query);
+      sendSuccess(res, report, 200, 'Sales register report retrieved successfully');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async exportSalesRegisterCsv(
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> {
+    try {
+      const query = req.query as unknown as ReportQueryInput;
+      const result = await ReportService.exportSalesRegisterCsv(query, req.user!.id, {
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent'),
+      });
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="${result.filename}"`);
+      res.status(200).send(result.csv);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async getPaymentRegisterReport(
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> {
+    try {
+      const query = req.query as unknown as ReportQueryInput;
+      const report = await ReportService.getPaymentRegisterReport(query);
+      sendSuccess(res, report, 200, 'Payment register report retrieved successfully');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async exportPaymentRegisterCsv(
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> {
+    try {
+      const query = req.query as unknown as ReportQueryInput;
+      const result = await ReportService.exportPaymentRegisterCsv(query, req.user!.id, {
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent'),
+      });
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="${result.filename}"`);
+      res.status(200).send(result.csv);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async getCustomerOutstandingReport(
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> {
+    try {
+      const query = req.query as unknown as ReportQueryInput;
+      const report = await ReportService.getCustomerOutstandingReport(query);
+      sendSuccess(res, report, 200, 'Customer outstanding report retrieved successfully');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async exportCustomerOutstandingCsv(
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> {
+    try {
+      const query = req.query as unknown as ReportQueryInput;
+      const result = await ReportService.exportCustomerOutstandingCsv(query, req.user!.id, {
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent'),
+      });
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="${result.filename}"`);
+      res.status(200).send(result.csv);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async exportDailyCollectionsCsv(
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> {
+    try {
+      const { fromDate, toDate } = req.query as { fromDate?: string; toDate?: string };
+      const result = await ReportService.exportDailyCollectionsCsv(fromDate, toDate, req.user!.id, {
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent'),
+      });
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="${result.filename}"`);
+      res.status(200).send(result.csv);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public static async exportOverdueReportCsv(
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> {
+    try {
+      const result = await ReportService.exportOverdueReportCsv(req.user!.id, {
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent'),
+      });
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="${result.filename}"`);
+      res.status(200).send(result.csv);
     } catch (error) {
       next(error);
     }

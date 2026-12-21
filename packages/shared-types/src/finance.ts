@@ -1,4 +1,5 @@
 import type { SaleType, PaymentMode, PaymentStatus } from './sales.js';
+import type { VehicleType } from './vehicle.js';
 
 export type { SaleType, PaymentMode, PaymentStatus };
 
@@ -151,12 +152,22 @@ export interface FinancialDashboardSummary {
   totalInstallmentCollections: number;
   totalOutstandingPrincipal: number;
   totalOutstandingInterest: number;
+  totalEmiPayableOutstanding: number;
+  totalCashCollected: number;
+  totalWaivedAmount: number;
+  totalReversedAmount: number;
+  totalReversedPaymentsCount: number;
+  totalSalesOutstanding: number;
+  upcomingInstallmentsCount: number;
+  upcomingInstallmentsAmount: number;
   totalCollectionsToday: number;
   totalCollectionsThisMonth: number;
   overdueInstallmentAmount: number;
   activeFinancingPlansCount: number;
   completedFinancingPlansCount: number;
   overdueFinancingPlansCount: number;
+  draftFinancingPlansCount: number;
+  cancelledFinancingPlansCount: number;
   collectionsByMethod: {
     cash: number;
     upi: number;
@@ -198,4 +209,88 @@ export interface OverdueInstallmentReportItem {
   amountPaid: number;
   remainingAmount: number;
   daysOverdue: number;
+}
+
+export interface CustomerListReportItem {
+  customerId: string;
+  customerCode: string;
+  fullName: string;
+  customerType: 'INDIVIDUAL' | 'BUSINESS';
+  primaryPhone: string;
+  city: string;
+  state: string;
+  pincode: string;
+  kycStatus: string;
+  registeredAt: string;
+  salesCount: number;
+  totalPurchased: number;
+  totalPaid: number;
+  totalWaived: number;
+  totalOutstanding: number;
+}
+
+export interface SalesRegisterReportItem {
+  saleId: string;
+  saleCode: string;
+  invoiceNumber?: string;
+  invoiceDate: string;
+  customerCode: string;
+  customerName: string;
+  customerPhone: string;
+  vehicleType: VehicleType;
+  vehicleModelName: string;
+  chassisNumber: string;
+  registrationNumber?: string;
+  saleType: SaleType;
+  saleStatus: string;
+  paymentStatus: PaymentStatus;
+  taxableAmount: number;
+  totalTax: number;
+  grandTotal: number;
+  financedInterestAmount: number;
+  downPaymentAmount: number;
+  amountPaidAtSale: number;
+  waivedAmount: number;
+  balanceAmount: number;
+}
+
+export interface PaymentRegisterReportItem {
+  paymentId: string;
+  paymentCode: string;
+  receiptNumber: string;
+  paymentDate: string;
+  customerCode: string;
+  customerName: string;
+  customerPhone: string;
+  saleCode: string;
+  planCode?: string;
+  paymentMethod: PaymentMethod;
+  transactionReference?: string;
+  paymentPurpose: PaymentPurpose;
+  paymentAmount: number;
+  allocatedAmount: number;
+  paymentStatus: PaymentTransactionStatus;
+  collectedByName: string;
+}
+
+export interface CustomerOutstandingReportItem {
+  customerId: string;
+  customerCode: string;
+  fullName: string;
+  primaryPhone: string;
+  confirmedSalesCount: number;
+  activePlansCount: number;
+  overduePlansCount: number;
+  totalSaleAmount: number;
+  totalFinancedInterest: number;
+  totalPayableWithInterest: number;
+  totalCashPaid: number;
+  totalWaived: number;
+  totalOutstandingBalance: number;
+  installmentsPaidCount: number;
+  installmentsPendingCount: number;
+  installmentsOverdueCount: number;
+  nextEmiDueDate?: string;
+  nextEmiAmount?: number;
+  accountStatus: 'OVERDUE' | 'ACTIVE_EMI' | 'UNPAID_BALANCE' | 'FULLY_PAID';
 }

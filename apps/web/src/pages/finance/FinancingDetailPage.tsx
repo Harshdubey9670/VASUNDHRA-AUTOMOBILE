@@ -187,6 +187,21 @@ export const FinancingDetailPage: React.FC<FinancingDetailPageProps> = ({ planId
       i.installmentStatus === 'PARTIALLY_PAID',
   );
 
+  const paidEmisCount = installments.filter(
+    (i) => i.installmentStatus === 'PAID' || i.installmentStatus === 'WAIVED',
+  ).length;
+  const overdueEmisCount = installments.filter(
+    (i) =>
+      i.remainingAmount > 0 &&
+      (i.installmentStatus === 'OVERDUE' || new Date(i.dueDate).getTime() < Date.now()),
+  ).length;
+  const pendingEmisCount = installments.filter(
+    (i) =>
+      i.remainingAmount > 0 &&
+      i.installmentStatus !== 'OVERDUE' &&
+      new Date(i.dueDate).getTime() >= Date.now(),
+  ).length;
+
   const approxEmi =
     plan.installmentCount > 0 ? Math.round(plan.totalPayableAmount / plan.installmentCount) : 0;
 
@@ -296,6 +311,36 @@ export const FinancingDetailPage: React.FC<FinancingDetailPageProps> = ({ planId
           </div>
           <div className="text-xl font-bold text-sky-700 dark:text-sky-400 mt-1">
             ₹{plan.outstandingAmount.toLocaleString('en-IN')}
+          </div>
+        </Card>
+      </div>
+
+      {/* EMI Schedule Breakdown Strip */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+        <Card className="p-3 bg-emerald-50/40 dark:bg-emerald-950/20">
+          <div className="text-slate-500">EMIs Paid / Waived</div>
+          <div className="text-base font-bold text-emerald-700 dark:text-emerald-400 mt-0.5">
+            {paidEmisCount} / {plan.installmentCount}
+          </div>
+        </Card>
+        <Card className="p-3 bg-amber-50/40 dark:bg-amber-950/20">
+          <div className="text-slate-500">EMIs Pending</div>
+          <div className="text-base font-bold text-amber-700 dark:text-amber-400 mt-0.5">
+            {pendingEmisCount}
+          </div>
+        </Card>
+        <Card className="p-3 bg-red-50/40 dark:bg-red-950/20">
+          <div className="text-slate-500">EMIs Overdue</div>
+          <div className="text-base font-bold text-red-700 dark:text-red-400 mt-0.5">
+            {overdueEmisCount}
+          </div>
+        </Card>
+        <Card className="p-3 bg-sky-50/40 dark:bg-sky-950/20">
+          <div className="text-slate-500">Next EMI Due</div>
+          <div className="text-base font-bold text-sky-700 dark:text-sky-400 mt-0.5">
+            {nextDueInstallment
+              ? `${new Date(nextDueInstallment.dueDate).toLocaleDateString('en-IN')} (₹${nextDueInstallment.remainingAmount.toLocaleString('en-IN')})`
+              : 'Settled'}
           </div>
         </Card>
       </div>

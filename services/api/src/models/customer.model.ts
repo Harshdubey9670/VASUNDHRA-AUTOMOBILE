@@ -33,6 +33,7 @@ export interface ICustomer extends Document {
   consentPurpose?: string;
   aadhaarLastFour?: string;
   panNumberMasked?: string;
+  notes?: string;
   createdBy: mongoose.Types.ObjectId;
   updatedBy?: mongoose.Types.ObjectId;
   isArchived: boolean;
@@ -158,6 +159,11 @@ const customerSchema = new Schema<ICustomer>(
       type: String,
       trim: true,
     },
+    notes: {
+      type: String,
+      trim: true,
+      maxlength: 1000,
+    },
     createdBy: {
       type: Schema.Types.ObjectId,
       ref: 'User',
@@ -206,6 +212,7 @@ customerSchema.methods.toSummary = function (): CustomerSummary {
       addressType: this.address.addressType,
     },
     kycStatus: this.kycStatus,
+    notes: this.notes,
     isArchived: this.isArchived,
     createdAt: this.createdAt.toISOString(),
     updatedAt: this.updatedAt.toISOString(),
@@ -257,6 +264,7 @@ customerSchema.methods.toDetail = function (
     consentPurpose: this.consentPurpose,
     aadhaarLastFour: this.aadhaarLastFour,
     panNumberMasked: this.panNumberMasked,
+    notes: this.notes,
     createdBy: createdByUser,
     updatedBy: updatedByUser,
     documents: populatedDocuments,
