@@ -5,7 +5,7 @@
 - **Branch**: Sultanpur, Uttar Pradesh, India
 - **Dealership Profile**: Auto-Rickshaw & E-Rickshaw Dealership
 - **Authorized Users**: 2–3 Staff (Owner/Admin, Manager, Staff)
-- **Current Phase**: Phase 09B Atlas Staging Preparation, TLS/URI Isolation & 19-Collection Non-Destructive Index Verification Complete; Live Cloud Atlas/S3/SES Provisioning Blocked — **Staging Status: NOT ACCEPTED (`BLOCKED`)** / **Production Status: NO-GO**
+- **Current Phase**: Phase 10 Business Remediation & Phase 11A Pre-Staging Hardening Complete Locally (`247/247` Vitest + `2/2` Mobile E2E + 19-Collection Restore Drill Pass Locally); Live Cloud Provisioning Blocked — **Staging Status: `NO-GO` (`CONDITIONAL GO` Awaiting Owner Approvals & Cloud Provisioning)** / **Production Status: `NO-GO`**
 
 ---
 
@@ -474,9 +474,16 @@ See full operational artifacts:
 - [Phase 09 Disaster Recovery Report](./docs/PHASE_09_DISASTER_RECOVERY_REPORT.md)
 - [Staging Verification Report](./docs/STAGING_VERIFICATION_REPORT.md)
 - [Staging Acceptance Report (Phase 08 / Phase 09)](./docs/STAGING_ACCEPTANCE_REPORT.md)
+- [Phase 09C Infrastructure Plan](./docs/PHASE_09C_INFRASTRUCTURE_PLAN.md)
+- [Phase 09C Cost Estimate](./docs/PHASE_09C_COST_ESTIMATE.md)
+- [Phase 09C Owner Approval Checklist](./docs/PHASE_09C_OWNER_APPROVAL_CHECKLIST.md)
+- [Phase 10 Business Requirement Audit](./docs/AUTODESK_BUSINESS_REQUIREMENT_AUDIT.md)
+- [Phase 11 Staging Readiness Report](./docs/PHASE_11_STAGING_READINESS_REPORT.md)
+- [Phase 11A Git Change Inventory](./docs/PHASE_11A_GIT_CHANGE_INVENTORY.md)
+- [Phase 11A Pre-Staging Hardening Report](./docs/PHASE_11A_HARDENING_REPORT.md)
 - [Production Go / No-Go Checklist](./docs/PRODUCTION_GO_NO_GO_CHECKLIST.md)
 
-1. **MongoDB Atlas Replica-Set & Cloud PITR Backup (`BLOCKED`)**: Production requires replica-set/mongos transactions (`verifyReplicaSetSupport()`) and Atlas PITR continuous backups; local dev daemon is `standalone`. Local isolated `mongodump` + `mongorestore` drill (`npm run verify:restore-drill`) passed in `3,452 ms` with 100% collection/index/financial reconciliation; Atlas PITR drill awaits staging Atlas provisioning.
+1. **MongoDB Atlas Replica-Set & Cloud PITR Backup (`BLOCKED`)**: Production requires replica-set/mongos transactions (`verifyReplicaSetSupport()`) and Atlas PITR continuous backups; local dev daemon is `standalone`. Live Atlas staging verification on `2026-12-21` failed TLS handshake on 2/3 shard nodes from dynamic workstation IP (`ERR_SSL_TLSV1_ALERT_INTERNAL_ERROR`), confirming the need for static-IPv4 Mumbai staging compute. Local isolated `mongodump` + `mongorestore` drill (`npm run verify:restore-drill`) passed across all 19 core collections (+ `taxrules`) in `4,404 ms` with both `ZERO_INTEREST` and `FLAT_RATE` (`financedInterestAmount`) reconciliation; Atlas `M10+` PITR drill remains blocked pending provisioning.
 2. **Real Private S3/R2/MinIO Bucket Verification (`BLOCKED`)**: `STORAGE_ACCESS_KEY_ID` / `STORAGE_SECRET_ACCESS_KEY` / staging bucket are not provisioned; live `HeadBucket`, SSE verification, presigned download, and S3 versioning recovery remain blocked until staging credentials exist (`npm run verify:staging -- --strict`).
 3. **Production Email Provider Cutover (`BLOCKED`)**: `SmtpEmailAdapter` (`nodemailer`) and `SesEmailAdapter` (`@aws-sdk/client-sesv2`) are ready; live SMTP/SES staging delivery and SPF/DKIM/DMARC verification remain blocked pending staging credentials (`npm run verify:staging -- --strict --test-recipient=...`).
 4. **Dealership Legal & CA/GST Review (`BLOCKED`)**: Verified real `DEALERSHIP_LEGAL_NAME`, `DEALERSHIP_ADDRESS`, `DEALERSHIP_GSTIN`, and formal CA/GST practitioner review of HSN classification, tax rates, and invoice cancellation/credit notes are required before live invoicing.
@@ -495,4 +502,6 @@ See full operational artifacts:
 - [x] **Phase 07B**: Production Operations, Automation & Infrastructure Readiness (**Completed & Verified**: HIGH-05 Scheduler & Distributed Locks, HIGH-06 SMTP/SES Email Provider, MEDIUM-01 DB Startup/Readiness/Shutdown Safety, MEDIUM-02 Frontend API Timeouts & Payment Timeout Reconciliation, MEDIUM-04 Route Code Splitting).
 - [ ] **Phase 07C**: Live Infrastructure Verification, Cloud Backup Drills & Legal/GST Sign-off (**Verification Harness & Runbooks Complete; Current Verdict: NO-GO** — live cloud Atlas/S3/SES credentials & CA approval blocked).
 - [ ] **Phase 08**: Controlled Staging Deployment & Operational Acceptance (**Staging Decision: NOT ACCEPTED / `BLOCKED`** — awaiting external Atlas replica-set, private S3/R2/MinIO bucket, SMTP/SES staging credentials, two staging API instances, and owner/CA GST approvals).
-- [ ] **Phase 09**: External Infrastructure Provisioning & Staging Unblock (**Phase 09A Plan + Phase 09B Code/TLS Isolation/19-Collection Index Audit/Reports Complete; Live Atlas M10 `ap-south-1` & Phases 09C–09H `BLOCKED`** awaiting owner provisioning authorization, cloud secrets, approved QA inbox, and CA/GST review).
+- [ ] **Phase 09**: External Infrastructure Provisioning & Staging Unblock (**Phase 09A/09C Plans & Cost Estimates Complete; Phase 09B Code/TLS Isolation/19-Collection Index Audit Complete; Live Atlas M10 `ap-south-1`, S3, SES & Compute `BLOCKED`** awaiting owner provisioning authorization, cloud secrets, approved QA inbox, and CA/GST review).
+- [x] **Phase 10**: Critical Business Workflow, Financial Accounting, Unified Buyer Profile, Register Reports & Mobile UX Remediation (**Completed & Locally Verified** — `41` modified + `4` new code/test files uncommitted awaiting owner commit authorization).
+- [x] **Phase 11 & 11A**: Staging Readiness Audit, Git Change Inventory & Pre-Staging Hardening (**Completed Locally** — `COOKIE_SECRET`/`OWNER_BOOTSTRAP_SECRET` 32-char prod enforcement + secret redaction, `CORS_ORIGIN` HTTPS validation, `TRUST_PROXY` proxy-topology enforcement, `.env.example` alignment, and 19-collection + `financedInterestAmount` restore drill verification; **Staging Deployment remains `NO-GO`** pending owner approvals & cloud provisioning).
