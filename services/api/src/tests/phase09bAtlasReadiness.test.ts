@@ -28,6 +28,7 @@ describe('Phase 09B: MongoDB Atlas Staging Isolation, TLS Enforcement & Index Ve
   const validProdBase = {
     NODE_ENV: 'production' as const,
     APP_ENV: 'production' as const,
+    CORS_ORIGIN: 'https://dms.dealership.example.com',
     MONGODB_URI: 'mongodb+srv://produser:prodpass@prod-cluster.mongodb.net/autodesk_prod',
     JWT_SECRET: 'prod_jwt_signing_key_with_high_entropy_32chars_min_alpha',
     REFRESH_TOKEN_SECRET: 'prod_refresh_signing_key_distinct_high_entropy_32chars',

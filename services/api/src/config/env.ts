@@ -17,6 +17,29 @@ const DEFAULT_ENV_SEARCH_DIRS = [
   path.resolve(__dirname, '../../../..'),
 ];
 
+const SENSITIVE_ENV_PATHS = new Set([
+  'MONGODB_URI',
+  'STAGING_MONGODB_URI',
+  'JWT_SECRET',
+  'REFRESH_TOKEN_SECRET',
+  'COOKIE_SECRET',
+  'OWNER_BOOTSTRAP_SECRET',
+  'STORAGE_ACCESS_KEY_ID',
+  'STORAGE_SECRET_ACCESS_KEY',
+  'SMTP_PASSWORD',
+  'AWS_SES_SECRET_ACCESS_KEY',
+]);
+
+function sanitizeEnvIssueMessage(pathKey: string, message: string): string {
+  if (SENSITIVE_ENV_PATHS.has(pathKey) || /secret|password|token|uri|key/i.test(pathKey)) {
+    // Strip any Zod-interpolated received values or credentials from error strings
+    return message
+      .replace(/received\s+['"][^'"]*['"]/gi, 'received [REDACTED]')
+      .replace(/\/\/[^@\s]+@/g, '//[REDACTED]@');
+  }
+  return message;
+}
+
 /**
  * Loads environment files and validates configuration without leaking `.env`
  * staging/production settings into isolated `NODE_ENV=test` runs.
@@ -55,11 +78,14 @@ export function loadApiEnvironment(
 
   if (!parseResult.success) {
     const formattedErrors = parseResult.error.issues
-      .map((issue) => `  - [${issue.path.join('.')}] ${issue.message}`)
+      .map((issue) => {
+        const pathKey = issue.path.join('.');
+        return `  - [${pathKey}] ${sanitizeEnvIssueMessage(pathKey, issue.message)}`;
+      })
       .join('\n');
 
     console.error(`\n❌ [AutoDesk API] Environment Configuration Error:\n${formattedErrors}\n`);
-    throw new Error(`Invalid environment configuration: ${parseResult.error.message}`);
+    throw new Error(`Invalid environment configuration:\n${formattedErrors}`);
   }
 
   return parseResult.data;

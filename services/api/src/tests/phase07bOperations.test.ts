@@ -637,6 +637,7 @@ describe('Phase 07B: Production Operations, Scheduler, Email & Lifecycle Tests',
     it('validates SMTP/SES/test provider env configurations strictly for production vs dev', () => {
       const baseProd = {
         NODE_ENV: 'production',
+        CORS_ORIGIN: 'https://dms.dealership.example.com',
         MONGODB_URI: 'mongodb+srv://u:p@cluster.mongodb.net/autodesk',
         JWT_SECRET: 'prod_jwt_signing_key_with_high_entropy_32chars_min_alpha',
         REFRESH_TOKEN_SECRET: 'prod_refresh_signing_key_distinct_high_entropy_32chars',

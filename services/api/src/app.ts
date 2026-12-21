@@ -2,6 +2,7 @@ import express, { type Express } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
+import { resolveTrustProxySetting, validateCorsOrigins } from '@autodesk/validation';
 import { config } from './config/env.js';
 import { requestLogger } from './middleware/requestLogger.js';
 import { errorHandler } from './middleware/errorHandler.js';
@@ -23,25 +24,11 @@ import { vaultRoutes } from './modules/vault/vault.routes.js';
 import { auditRoutes } from './modules/audit/audit.routes.js';
 import { NotFoundError } from './utils/apiError.js';
 
-function resolveTrustProxySetting(raw: string): boolean | number | string[] | string {
-  const trimmed = raw.trim();
-  const lower = trimmed.toLowerCase();
-  if (lower === 'false' || lower === '0' || lower === '') return false;
-  if (/^\d+$/.test(trimmed)) return Number(trimmed);
-  if (trimmed.includes(',')) {
-    return trimmed
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
-  }
-  return trimmed;
-}
-
-export function createApp(): Express {
+export function createApp(trustProxyOverride?: string): Express {
   const app = express();
 
   // Reverse-proxy trust configured explicitly (never blanket true)
-  app.set('trust proxy', resolveTrustProxySetting(config.TRUST_PROXY));
+  app.set('trust proxy', resolveTrustProxySetting(trustProxyOverride ?? config.TRUST_PROXY));
 
   // Security headers
   app.use(
@@ -51,10 +38,11 @@ export function createApp(): Express {
     }),
   );
 
-  // CORS Configuration
+  // CORS Configuration (normalized origins; validated for production HTTPS rules)
+  const corsConfig = validateCorsOrigins(config.CORS_ORIGIN, config.NODE_ENV === 'production');
   app.use(
     cors({
-      origin: config.CORS_ORIGIN.split(',').map((origin) => origin.trim()),
+      origin: corsConfig.origins,
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
       allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'X-CSRF-Token'],
       credentials: true,

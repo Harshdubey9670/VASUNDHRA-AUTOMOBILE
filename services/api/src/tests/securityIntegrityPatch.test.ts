@@ -48,6 +48,7 @@ describe('Phase 07A: Critical Security & Financial Integrity Patch Regression Te
   describe('CRITICAL-01: Production Secret Hardening & Trust Proxy Validation', () => {
     const validProdEnv = {
       NODE_ENV: 'production',
+      CORS_ORIGIN: 'https://dms.dealership.example.com',
       MONGODB_URI: 'mongodb+srv://user:pass@cluster.mongodb.net/autodesk_prod',
       JWT_SECRET: 'prod_jwt_signing_key_with_high_entropy_32chars_min_alpha',
       REFRESH_TOKEN_SECRET: 'prod_refresh_signing_key_distinct_high_entropy_32chars',
